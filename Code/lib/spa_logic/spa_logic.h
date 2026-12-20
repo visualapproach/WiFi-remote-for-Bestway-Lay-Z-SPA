@@ -75,6 +75,15 @@ struct SpikeFilter
     }
 };
 
+/* Read an on/off flag that may be sent as true/false, 1/0 or "1"/"0".
+   (as<bool>() returns true for ANY string, including "0", which the web UI sends.) */
+inline bool jsonFlag(JsonVariantConst v)
+{
+    if (v.is<bool>())
+        return v.as<bool>();
+    return v.as<int>() != 0; // numbers, and strings parsed as numbers ("abc" -> 0)
+}
+
 /* JsonDocument capacity needed to serialize the command queue
    ({"LEN":n,"CMD":[..],"VALUE":[..],"XTIME":[..],"INTERVAL":[..],"TXT":[..]})
    instead of always allocating 8 KB, which may not be available as one block. */

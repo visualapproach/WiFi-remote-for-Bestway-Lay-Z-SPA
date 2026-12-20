@@ -198,6 +198,23 @@ void test_cmdq_capacity_is_enough()
     }
 }
 
+/* ---------- JSON on/off flags ---------- */
+
+void test_json_flag()
+{
+    StaticJsonDocument<256> doc;
+    // The web UI sends hasTempSensor as "0"/"1" (as<bool>() would give true for "0")
+    deserializeJson(doc, R"({"s0":"0","s1":"1","n0":0,"n1":1,"f":false,"t":true,"txt":"abc"})");
+    TEST_ASSERT_FALSE(jsonFlag(doc["s0"]));
+    TEST_ASSERT_TRUE(jsonFlag(doc["s1"]));
+    TEST_ASSERT_FALSE(jsonFlag(doc["n0"]));
+    TEST_ASSERT_TRUE(jsonFlag(doc["n1"]));
+    TEST_ASSERT_FALSE(jsonFlag(doc["f"]));
+    TEST_ASSERT_TRUE(jsonFlag(doc["t"]));
+    TEST_ASSERT_FALSE(jsonFlag(doc["missing"]));
+    TEST_ASSERT_FALSE(jsonFlag(doc["txt"]));
+}
+
 int main()
 {
     UNITY_BEGIN();
@@ -210,5 +227,6 @@ int main()
     RUN_TEST(test_spike_filter_accepts_ones_to_zeros);
     RUN_TEST(test_spike_filter_counter_saturates);
     RUN_TEST(test_cmdq_capacity_is_enough);
+    RUN_TEST(test_json_flag);
     return UNITY_END();
 }

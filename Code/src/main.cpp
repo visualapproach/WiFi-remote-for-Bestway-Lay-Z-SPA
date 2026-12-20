@@ -1,5 +1,6 @@
 #include "main.h"
 #include "ports.h"
+#include "spa_logic.h"
 
 #define WS_PERIOD 4.0
 // initial stack
@@ -839,8 +840,9 @@ void handleSetHardware()
     hw_config_eeprom.dspNo = doc["dsp"];
     memset(hw_config_eeprom.pcbname, 0, sizeof(hw_config_eeprom.pcbname));
     strncpy(hw_config_eeprom.pcbname, pcbname.c_str(), sizeof(hw_config_eeprom.pcbname) - 1);
-    hw_config_eeprom.hasTempSensor = doc["hasTempSensor"];
-    hw_config_eeprom.power_levels_override = doc["pwr_levels"]["override"];
+    // The web UI sends "0"/"1" as strings: as<bool>() would make "0" true
+    hw_config_eeprom.hasTempSensor = spa_logic::jsonFlag(doc["hasTempSensor"]);
+    hw_config_eeprom.power_levels_override = spa_logic::jsonFlag(doc["pwr_levels"]["override"]);
     hw_config_eeprom.power_levels.HEATERPOWER_STAGE1 = doc["pwr_levels"]["heater_stage1"];
     hw_config_eeprom.power_levels.HEATERPOWER_STAGE2 = doc["pwr_levels"]["heater_stage2"];
     hw_config_eeprom.power_levels.PUMPPOWER = doc["pwr_levels"]["pump"];
