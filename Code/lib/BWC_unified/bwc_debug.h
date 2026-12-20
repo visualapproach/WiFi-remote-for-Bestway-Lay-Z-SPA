@@ -12,7 +12,7 @@
     #define BWC_LOG_P(pstr_string, ...) Serial.printf_P(pstr_string, __VA_ARGS__)
     #define BWC_LOG(s, ...) Serial.printf(s, __VA_ARGS__)
 #elif BWC_DEBUGGING == BWC_DEBUG_OUTPUT_FILE
-    #define BWC_LOG_P(pstr_string, ...) {char s[128]; sprintf_P(s, pstr_string, __VA_ARGS__); Serial.print(s); log2file(s); }
+    #define BWC_LOG_P(pstr_string, ...) {char s[128]; snprintf_P(s, sizeof(s), pstr_string, __VA_ARGS__); Serial.print(s); log2file(s); }
 #else
     #define BWC_LOG_P(s, ...) 
     #define BWC_LOG(s, ...) 

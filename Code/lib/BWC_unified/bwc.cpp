@@ -59,8 +59,8 @@ void BWC::on_scroll_text()
 void BWC::setup(void){
     if(cio != nullptr) delete cio;
     if(dsp != nullptr) delete dsp;
-    Models ciomodel;
-    Models dspmodel;
+    Models ciomodel = PRE2021; // used if no valid hardware config is stored
+    Models dspmodel = PRE2021;
     std::optional<Power> power_levels = {};
     
     if(!_loadHardware(ciomodel, dspmodel, pins, power_levels)){
@@ -434,9 +434,13 @@ void BWC::_handleCommandQ() {
     //If interval > 0 then append to commandQ with updated xtime.
     if(_command_que[0].interval > 0)
     {
-        // while(_command_que[0].xtime < (uint64_t)time(nullptr))
-        while(_command_que[0].xtime <= _timestamp_secs)
-            _command_que[0].xtime += _command_que[0].interval;
+        // Jump straight to the first execution time after now.
+        // (A loop adding one interval at a time could run for billions of
+        // iterations if xtime is far in the past, and trip the watchdog.)
+        uint64_t &xtime = _command_que[0].xtime;
+        const uint64_t interval = _command_que[0].interval;
+        if(xtime <= _timestamp_secs)
+            xtime += ((_timestamp_secs - xtime) / interval + 1) * interval;
        _command_que.push_back(_command_que[0]);
     } 
     _handlecommand(_command_que[0].cmd, _command_que[0].val, _command_que[0].text);
@@ -929,6 +933,7 @@ String BWC::getModel()
 
 bool BWC::add_command(command_que_item command_item)
 {
+    if(_command_que.size() >= MAX_CMDQ_LEN) return false;
     _save_cmdq_needed = true;
     if(command_item.cmd == SETREADY)
     {
@@ -945,7 +950,7 @@ bool BWC::add_command(command_que_item command_item)
 
 bool BWC::edit_command(uint8_t index, command_que_item command_item)
 {
-    if(index > _command_que.size()) return false;
+    if(index >= _command_que.size()) return false;
     _save_cmdq_needed = true;
     if(command_item.cmd == SETREADY)
     {
@@ -1376,6 +1381,16 @@ bool BWC::_loadHardware(Models& cioNo, Models& dspNo, int pins[], std::optional<
         BWC_LOG_P(PSTR("No valid hwcfg in EEPROM"),0);
         return false;
     }
+    // Pin numbers are used as index into DtoGPIO[9] below. Reject garbage.
+    for(int i = 0; i < 8; i++)
+    {
+        if(hwcfg.pins[i] < 0 || hwcfg.pins[i] > 8)
+        {
+            BWC_LOG_P(PSTR("Invalid pin in hwcfg in EEPROM"),0);
+            return false;
+        }
+    }
+    hwcfg.pcbname[sizeof(hwcfg.pcbname) - 1] = '\0';
     cioNo = (Models)hwcfg.cioNo;
     dspNo = (Models)hwcfg.dspNo;
     hasTempSensor = hwcfg.hasTempSensor;
@@ -1553,7 +1568,10 @@ void BWC::loadCommandQueue(){
     }
     _command_que.clear();
     // Set the values in the variables
-    for(int i = 0; i < doc[F("LEN")]; i++){
+    int len = doc[F("LEN")] | 0;
+    if(len > (int)MAX_CMDQ_LEN) len = MAX_CMDQ_LEN;
+    const uint64_t now = (uint64_t)time(nullptr);
+    for(int i = 0; i < len; i++){
         command_que_item item;
         item.cmd = doc[F("CMD")][i];
         item.val = doc[F("VALUE")][i];
@@ -1561,7 +1579,9 @@ void BWC::loadCommandQueue(){
         item.interval = doc[F("INTERVAL")][i];
         String s = doc[F("TXT")][i] | "";
         item.text = s;
-        while((item.interval > 0) && (item.xtime < (uint64_t)time(nullptr))) item.xtime += item.interval;
+        // Move interval commands to their first execution time >= now (without looping)
+        if((item.interval > 0) && (item.xtime < now))
+            item.xtime += ((now - item.xtime + item.interval - 1) / item.interval) * item.interval;
         _command_que.push_back(item);
     }
     file.close();

@@ -111,8 +111,11 @@ if(checksum != prev_checksum) {
 #endif
 #if FILTER_6W_SPIKES >= 1
 static uint8_t counter = 0;
-static uint8_t current_states = 0;
 static uint8_t prev_states = 0;
+//Built from scratch for every packet. (If it were static, bits could only ever be
+//set by |= and never cleared, so it would soon equal prev_states forever and the
+//filter would let everything through.)
+uint8_t current_states = 0;
 //put filtered entities here
 current_states |= (((_raw_payload_from_cio[LCK_IDX] & (1 << LCK_BIT)) > 0) << 0);
 current_states |= (((_raw_payload_from_cio[PWR_IDX] & (1 << PWR_BIT)) > 0) << 1);
@@ -123,7 +126,7 @@ current_states |= (((_raw_payload_from_cio[FLT_IDX] & (1 << FLT_BIT)) > 0) << 5)
 current_states |= (((_raw_payload_from_cio[HJT_IDX] & (1 << HJT_BIT)) > 0) << 6);
 
 if(current_states == prev_states) {
-    counter++;
+    if(counter < 255) counter++; //saturate, don't wrap to 0
 } else {
     counter = 0;
     prev_states = current_states;
