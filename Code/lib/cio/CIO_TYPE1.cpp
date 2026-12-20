@@ -1,5 +1,7 @@
 #include "CIO_TYPE1.h"
 #include "ports.h"
+#include "util.h"
+#include "spa_logic.h"
 
 CIO_6_TYPE1 *pointerToClassCIO61;
 
@@ -73,32 +75,62 @@ void CIO_6_TYPE1::updateStates()
         return;
     }
     static uint32_t buttonReleaseTime;
+    static uint32_t errorTime;
     enum Readmode: int {readtemperature, uncertain, readtarget};
     static Readmode capturePhase = readtemperature;
 
-    //require two consecutive messages to be equal before registering
-    #if FILTER_6W_SPIKES==1
-    static uint8_t prev_checksum = 0;
-    uint8_t checksum = 0;
-    for(int i = 0; i < 11; i++){
-        checksum += _payload[i];
-    }
-    if(checksum != prev_checksum) {
-        prev_checksum = checksum;
-        return;
-    }
-    #endif
+//require 2 consecutive messages to be equal before registering
+#ifdef FILTER_6W_SPIKES
+static uint8_t prev_checksum = 0;
+uint8_t checksum = 0;
+//calc checksum of received payload
+for(int i = 0; i < 11; i++){
+    checksum += _payload[i];
+}
+
+if(checksum != prev_checksum) {
+    prev_checksum = checksum;
+    return;
+}
+#endif
+
     //copy private array to public array
     for(unsigned int i = 0; i < sizeof(_payload); i++){
         _raw_payload_from_cio[i] = _payload[i];
     }
     good_packets_count++;
     brightness = _brightness & 7; //extract only the brightness bits (0-7)
-    cio_states.locked = (_raw_payload_from_cio[LCK_IDX] & (1 << LCK_BIT)) > 0;
-    cio_states.power = (_raw_payload_from_cio[PWR_IDX] & (1 << PWR_BIT)) > 0;
     /*If both leds are out, don't change (When TIMER is pressed)*/
     if(_raw_payload_from_cio[C_IDX] & (1 << C_BIT) || _raw_payload_from_cio[F_IDX] & (1 << F_BIT))
+//defined in platformio.ini to counter occasional bitflips on the unit, making homeassistant graphs look ugly
+#ifdef LOCKTOC
+        cio_states.unit = 1;
+#elif defined LOCKTOF
+        cio_states.unit = 0;
+#else
         cio_states.unit = (_raw_payload_from_cio[C_IDX] & (1 << C_BIT)) > 0;
+#endif
+#if FILTER_6W_SPIKES >= 1
+static spa_logic::SpikeFilter spike_filter;
+//Built from scratch for every packet. (If it were static, bits could only ever be
+//set by |= and never cleared, so it would soon equal prev_states forever and the
+//filter would let everything through.)
+uint8_t current_states = 0;
+//put filtered entities here
+current_states |= (((_raw_payload_from_cio[LCK_IDX] & (1 << LCK_BIT)) > 0) << 0);
+current_states |= (((_raw_payload_from_cio[PWR_IDX] & (1 << PWR_BIT)) > 0) << 1);
+current_states |= (((_raw_payload_from_cio[AIR_IDX] & (1 << AIR_BIT)) > 0) << 2);
+current_states |= (((_raw_payload_from_cio[GRNHTR_IDX] & (1 << GRNHTR_BIT)) > 0) << 3);
+current_states |= (((_raw_payload_from_cio[REDHTR_IDX] & (1 << REDHTR_BIT)) > 0) << 4);
+current_states |= (((_raw_payload_from_cio[FLT_IDX] & (1 << FLT_BIT)) > 0) << 5);
+current_states |= (((_raw_payload_from_cio[HJT_IDX] & (1 << HJT_BIT)) > 0) << 6);
+
+if(!spike_filter.accept(current_states, FILTER_6W_SPIKES)) {
+    return;
+}
+#endif
+    cio_states.locked = (_raw_payload_from_cio[LCK_IDX] & (1 << LCK_BIT)) > 0;
+    cio_states.power = (_raw_payload_from_cio[PWR_IDX] & (1 << PWR_BIT)) > 0;
     cio_states.bubbles = (_raw_payload_from_cio[AIR_IDX] & (1 << AIR_BIT)) > 0;
     cio_states.heatgrn = (_raw_payload_from_cio[GRNHTR_IDX] & (1 << GRNHTR_BIT)) > 0;
     cio_states.heatred = (_raw_payload_from_cio[REDHTR_IDX] & (1 << REDHTR_BIT)) > 0;
@@ -121,16 +153,24 @@ void CIO_6_TYPE1::updateStates()
     //Error or user plays with timer button - exit (error notification can be dealt with in main.cpp or elsewhere)
     if(cio_states.char1 == 'e')
     {
+        /* If last two characters are not digits then bail. This might be happening on some pumps but not my test pump/VA */
+        /* It may solve a problem with error toggling between 2 and 0 */
+        if((char)cio_states.char2 < '0' || (char)cio_states.char2 > '9') return;
+        if((char)cio_states.char3 < '0' || (char)cio_states.char3 > '9') return;
         String errornumber;
         errornumber = (char)cio_states.char2;
         errornumber += (char)cio_states.char3;
         cio_states.error = (uint8_t)(errornumber.toInt());
+        errorTime = millis();
         return;
     } 
     if(cio_states.char3 == 'H' || cio_states.char3 == ' ') return;
 
     /* Reset error state */
-    cio_states.error = 0;
+    if((millis() - errorTime > 5000) && (cio_states.error != 0)) {
+        cio_states.error = 0;
+        // errorTime = 0; // Reset errorTime (not necessary, but can be done for clarity)
+    }
 
     //capture TARGET after UP/DOWN has been pressed...
     if ((_button_code == getButtonCode(UP)) || (_button_code == getButtonCode(DOWN)))
@@ -153,9 +193,15 @@ void CIO_6_TYPE1::updateStates()
     //wait 6 seconds after UP/DOWN is released to be sure that actual temp is shown
     if(capturePhase == readtemperature)
     {
-        if(cio_states.temperature != parsedValue)
+        if(cio_states.temperature == parsedValue) return;
+        // Check that the read value is in a probable range
+        uint8_t tempinC = parsedValue;
+        if(!cio_states.unit) tempinC = F2C(parsedValue);
+        if(tempinC > 1 && tempinC < 50)
         {
-        cio_states.temperature = parsedValue;
+            //Damped change. If reading is way higher/lower than before it is probably wrong, so make a slow change rather than locking the temp.
+            if(parsedValue > cio_states.temperature) cio_states.temperature += 1;
+            else cio_states.temperature -= 1;
         }
     }
 

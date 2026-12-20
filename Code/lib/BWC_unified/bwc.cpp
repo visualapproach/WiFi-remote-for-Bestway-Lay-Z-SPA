@@ -2,6 +2,7 @@
 #include "util.h"
 #include "pitches.h"
 #include <algorithm>
+#include "spa_logic.h"
 
 BWC::BWC()
 {
@@ -59,8 +60,8 @@ void BWC::on_scroll_text()
 void BWC::setup(void){
     if(cio != nullptr) delete cio;
     if(dsp != nullptr) delete dsp;
-    Models ciomodel;
-    Models dspmodel;
+    Models ciomodel = PRE2021; // used if no valid hardware config is stored
+    Models dspmodel = PRE2021;
     std::optional<Power> power_levels = {};
     
     if(!_loadHardware(ciomodel, dspmodel, pins, power_levels)){
@@ -434,9 +435,8 @@ void BWC::_handleCommandQ() {
     //If interval > 0 then append to commandQ with updated xtime.
     if(_command_que[0].interval > 0)
     {
-        // while(_command_que[0].xtime < (uint64_t)time(nullptr))
-        while(_command_que[0].xtime <= _timestamp_secs)
-            _command_que[0].xtime += _command_que[0].interval;
+        // Jump straight to the first execution time after now (see spa_logic.h)
+        _command_que[0].xtime = spa_logic::nextRunAfter(_command_que[0].xtime, _command_que[0].interval, _timestamp_secs);
        _command_que.push_back(_command_que[0]);
     } 
     _handlecommand(_command_que[0].cmd, _command_que[0].val, _command_que[0].text);
@@ -740,7 +740,6 @@ float BWC::_estHeatingTime()
 {
     int targetInC = cio->cio_states.target;
     if(!cio->cio_states.unit) targetInC = F2C(targetInC);
-    if(_virtual_temp > targetInC) return -2;  //Already
 
     // float degAboveAmbient = _virtual_temp - (float)_ambient_temp;
     // float fraction = 1.0f - (degAboveAmbient - floor(degAboveAmbient));
@@ -754,25 +753,9 @@ float BWC::_estHeatingTime()
 
     // double hoursRemaining = fraction / netRisePerHour;
 
-    double degAboveAmbient;
-    double deltaTemp = targetInC - _virtual_temp;
-    double coolingPerHour;
-    double netRisePerHour;
-    double hoursRemaining = 0;
-    //iterate up to target
-    for(float i = 0; i <= deltaTemp; i += 0.01)
-    {
-        degAboveAmbient = _virtual_temp + i - _ambient_temp;
-        coolingPerHour = degAboveAmbient / _R_COOLING;
-        netRisePerHour = _heating_degperhour - coolingPerHour;
-        if(netRisePerHour <= 0) return -1; //Never
-        hoursRemaining += 0.01 / netRisePerHour;
-    }
-
-    if(hoursRemaining >= 0)
-        return hoursRemaining;
-    else 
-        return -1; //Never
+    // Closed-form solution of the heating model (see spa_logic.h).
+    // Returns -2 if already above target, -1 if never reached.
+    return spa_logic::estHeatingHours(_virtual_temp, targetInC, _ambient_temp, _heating_degperhour, _R_COOLING);
 }
 
 //virtual temp is always C in this code and will be converted when sending externally
@@ -929,6 +912,7 @@ String BWC::getModel()
 
 bool BWC::add_command(command_que_item command_item)
 {
+    if(_command_que.size() >= MAX_CMDQ_LEN) return false;
     _save_cmdq_needed = true;
     if(command_item.cmd == SETREADY)
     {
@@ -945,7 +929,7 @@ bool BWC::add_command(command_que_item command_item)
 
 bool BWC::edit_command(uint8_t index, command_que_item command_item)
 {
-    if(index > _command_que.size()) return false;
+    if(index >= _command_que.size()) return false;
     _save_cmdq_needed = true;
     if(command_item.cmd == SETREADY)
     {
@@ -990,7 +974,8 @@ void BWC::getJSONStates(String &rtn) {
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    DynamicJsonDocument doc(1536);
+    // 28 members (16 bytes each) + ~140 bytes of keys = ~600 bytes
+    DynamicJsonDocument doc(1024);
 
     // Set the values in the document
     doc[F("CONTENT")] = F("STATES");
@@ -1151,7 +1136,7 @@ String BWC::getJSONCommandQueue(){
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    DynamicJsonDocument doc(8192);
+    DynamicJsonDocument doc(spa_logic::cmdqJsonCapacity(_command_que));
     // Set the values in the document
     doc[F("LEN")] = _command_que.size();
     for(unsigned int i = 0; i < _command_que.size(); i++){
@@ -1164,7 +1149,7 @@ String BWC::getJSONCommandQueue(){
 
     // Serialize JSON to file
     String jsonmsg;
-    if (serializeJson(doc, jsonmsg) == 0) {
+    if (doc.overflowed() || serializeJson(doc, jsonmsg) == 0) {
         jsonmsg = F("{\"error\": \"Failed to serialize cmdq\"}");
     }
     BWC_YIELD;
@@ -1316,56 +1301,103 @@ void BWC::_updateTimes(){
 
 bool BWC::_loadHardware(Models& cioNo, Models& dspNo, int pins[], std::optional<Power>& power_levels)
 {
-    File file = LittleFS.open(F("/hwcfg.json"), "r");
-    if (!file)
+    // File file = LittleFS.open(F("/hwcfg.json"), "r");
+    // if (!file)
+    // {
+    //     // Serial.println(F("Failed to open hwcfg.json"));
+    //     return false;
+    // }
+    // // DynamicJsonDocument doc(256);
+    // StaticJsonDocument<512> doc;
+    // DeserializationError error = deserializeJson(doc, file);
+    // if (error) {
+    //     // Serial.println(F("Failed to read settings.txt"));
+    //     file.close();
+    //     return false;
+    // }
+    // file.close();
+    // cioNo = doc[F("cio")];
+    // dspNo = doc[F("dsp")];
+
+    // if(doc[F("hasTempSensor")].as<int>() == 1)
+    // {
+    //     hasTempSensor = true;
+    // }
+
+    // String pcbname = doc[F("pcb")].as<String>();
+    // // int pins[7];
+    // #ifdef ESP8266
+    // int DtoGPIO[] = {D0, D1, D2, D3, D4, D5, D6, D7, D8};
+    // #endif
+    // for(int i = 0; i < 8; i++)
+    // {
+    //     pins[i] = doc[F("pins")][i];
+    // #ifdef ESP8266
+    //     pins[i] = DtoGPIO[pins[i]];
+    // #endif
+    // }
+
+    // const auto pwr_levels_json = doc[F("pwr_levels")];
+    // if (pwr_levels_json[F("override")].as<bool>()) {
+    //     power_levels.emplace(
+    //         Power{
+    //             .HEATERPOWER_STAGE1 = pwr_levels_json[F("heater_stage1")].as<int>(),
+    //             .HEATERPOWER_STAGE2 = pwr_levels_json[F("heater_stage2")].as<int>(),
+    //             .PUMPPOWER = pwr_levels_json[F("pump")].as<int>(),
+    //             .AIRPOWER = pwr_levels_json[F("air")].as<int>(),
+    //             .IDLEPOWER = pwr_levels_json[F("idle")].as<int>(),
+    //             .JETPOWER = pwr_levels_json[F("jet")].as<int>(),
+    //         }
+    //     );
+    // }
+    BWC_YIELD;
+
+    sHW_config_eeprom_t hwcfg;
+    EEPROM.begin(sizeof(sWifi_info_eeprom_t)+sizeof(sMQTT_info_eeprom_t)+sizeof(sHW_config_eeprom_t));
+    EEPROM.get(sizeof(sWifi_info_eeprom_t)+sizeof(sMQTT_info_eeprom_t), hwcfg);
+    EEPROM.end();
+    if(*(uint32_t*)(hwcfg.tag) != 0x46435748) // "HWCF" in ascii (backwards)
     {
-        // Serial.println(F("Failed to open hwcfg.json"));
+        BWC_LOG_P(PSTR("No valid hwcfg in EEPROM"),0);
         return false;
     }
-    // DynamicJsonDocument doc(256);
-    StaticJsonDocument<512> doc;
-    DeserializationError error = deserializeJson(doc, file);
-    if (error) {
-        // Serial.println(F("Failed to read settings.txt"));
-        file.close();
-        return false;
-    }
-    file.close();
-    cioNo = doc[F("cio")];
-    dspNo = doc[F("dsp")];
-
-    if(doc[F("hasTempSensor")].as<int>() == 1)
+    // Pin numbers are used as index into DtoGPIO[9] below. Reject garbage.
+    for(int i = 0; i < 8; i++)
     {
-        hasTempSensor = true;
+        if(hwcfg.pins[i] < 0 || hwcfg.pins[i] > 8)
+        {
+            BWC_LOG_P(PSTR("Invalid pin in hwcfg in EEPROM"),0);
+            return false;
+        }
     }
-
-    String pcbname = doc[F("pcb")].as<String>();
-    // int pins[7];
+    hwcfg.pcbname[sizeof(hwcfg.pcbname) - 1] = '\0';
+    cioNo = (Models)hwcfg.cioNo;
+    dspNo = (Models)hwcfg.dspNo;
+    hasTempSensor = hwcfg.hasTempSensor;
+    if(hwcfg.power_levels_override) {
+        power_levels.emplace(
+            Power{
+                .HEATERPOWER_STAGE1 = hwcfg.power_levels.HEATERPOWER_STAGE1,
+                .HEATERPOWER_STAGE2 = hwcfg.power_levels.HEATERPOWER_STAGE2,
+                .PUMPPOWER = hwcfg.power_levels.PUMPPOWER,
+                .AIRPOWER = hwcfg.power_levels.AIRPOWER,
+                .IDLEPOWER = hwcfg.power_levels.IDLEPOWER,
+                .JETPOWER = hwcfg.power_levels.JETPOWER,
+            }
+        );
+    }
+    pcb = hwcfg.pcbname;
     #ifdef ESP8266
     int DtoGPIO[] = {D0, D1, D2, D3, D4, D5, D6, D7, D8};
     #endif
     for(int i = 0; i < 8; i++)
     {
-        pins[i] = doc[F("pins")][i];
+        pins[i] = hwcfg.pins[i];
     #ifdef ESP8266
         pins[i] = DtoGPIO[pins[i]];
     #endif
     }
 
-    const auto pwr_levels_json = doc[F("pwr_levels")];
-    if (pwr_levels_json[F("override")].as<bool>()) {
-        power_levels.emplace(
-            Power{
-                .HEATERPOWER_STAGE1 = pwr_levels_json[F("heater_stage1")].as<int>(),
-                .HEATERPOWER_STAGE2 = pwr_levels_json[F("heater_stage2")].as<int>(),
-                .PUMPPOWER = pwr_levels_json[F("pump")].as<int>(),
-                .AIRPOWER = pwr_levels_json[F("air")].as<int>(),
-                .IDLEPOWER = pwr_levels_json[F("idle")].as<int>(),
-                .JETPOWER = pwr_levels_json[F("jet")].as<int>(),
-            }
-        );
-    }
-    BWC_YIELD;
     return true;
 }
 
@@ -1516,7 +1548,10 @@ void BWC::loadCommandQueue(){
     }
     _command_que.clear();
     // Set the values in the variables
-    for(int i = 0; i < doc[F("LEN")]; i++){
+    int len = doc[F("LEN")] | 0;
+    if(len > (int)MAX_CMDQ_LEN) len = MAX_CMDQ_LEN;
+    const uint64_t now = (uint64_t)time(nullptr);
+    for(int i = 0; i < len; i++){
         command_que_item item;
         item.cmd = doc[F("CMD")][i];
         item.val = doc[F("VALUE")][i];
@@ -1524,7 +1559,8 @@ void BWC::loadCommandQueue(){
         item.interval = doc[F("INTERVAL")][i];
         String s = doc[F("TXT")][i] | "";
         item.text = s;
-        while((item.interval > 0) && (item.xtime < (uint64_t)time(nullptr))) item.xtime += item.interval;
+        // Move interval commands to their first execution time >= now (see spa_logic.h)
+        item.xtime = spa_logic::firstRunAtOrAfter(item.xtime, item.interval, now);
         _command_que.push_back(item);
     }
     file.close();
@@ -1596,19 +1632,18 @@ void BWC::_saveCommandQueue(){
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    File file = LittleFS.open(F("cmdq.json"), "w");
-    if (!file) {
-        BWC_LOG_P(PSTR("Failed to save cmdq.json\n"),0);
-        return;
-    } else {
-        BWC_LOG_P(PSTR("Writing cmdq.json\n"),0);
-    }
     /*Do not save instant reboot command. Don't ask me how I know.*/
-    if(_command_que.size())
-        if(_command_que[0].cmd == REBOOTESP && _command_que[0].interval == 0) return;
-    DynamicJsonDocument doc(8192);
+    /*(The file is truncated, as before, so the queue is not restored after the reboot.)*/
+    if(_command_que.size() && _command_que[0].cmd == REBOOTESP && _command_que[0].interval == 0)
+    {
+        File file = LittleFS.open(F("cmdq.json"), "w");
+        if(file) file.close();
+        return;
+    }
 
-    // Set the values in the document
+    // Build the document before opening the file: opening with "w" truncates it,
+    // so the old queue must not be destroyed if we run out of memory.
+    DynamicJsonDocument doc(spa_logic::cmdqJsonCapacity(_command_que));
     doc[F("LEN")] = _command_que.size();
     for(unsigned int i = 0; i < _command_que.size(); i++){
         doc[F("CMD")][i] = _command_que[i].cmd;
@@ -1617,14 +1652,21 @@ void BWC::_saveCommandQueue(){
         doc[F("INTERVAL")][i] = _command_que[i].interval;
         doc[F("TXT")][i] = _command_que[i].text;
     }
-    // Serialize JSON to file
-    size_t err = serializeJson(doc, file);
-    if (err == 0) {
-        // BWC_LOG_P(PSTR("\nFailed to serialize cmdq.json\n"),0);
-    } else {
-        // BWC_LOG_P(PSTR("%s\n"),s.c_str());
+    if(doc.overflowed()) {
+        BWC_LOG_P(PSTR("cmdq: not enough memory to serialize, keeping old file\n"),0);
+        return;
     }
 
+    File file = LittleFS.open(F("cmdq.json"), "w");
+    if (!file) {
+        BWC_LOG_P(PSTR("Failed to save cmdq.json\n"),0);
+        return;
+    }
+    BWC_LOG_P(PSTR("Writing cmdq.json\n"),0);
+    // Serialize JSON to file
+    if (serializeJson(doc, file) == 0) {
+        // BWC_LOG_P(PSTR("\nFailed to serialize cmdq.json\n"),0);
+    }
     file.close();
     BWC_YIELD;
 }
