@@ -41,13 +41,13 @@ Ticker *updateWSTimer;
 Ticker *updateMqttTimer;
 
 /**  ...Hence these flags to do the work in normal context*/
-bool periodicTimerFlag = false;
-bool checkNTP_flag = false;
-bool sendWSFlag = false;
-bool sendMQTTFlag = false;
+volatile bool periodicTimerFlag = false;
+volatile bool checkNTP_flag = false;
+volatile bool sendWSFlag = false;
+volatile bool sendMQTTFlag = false;
 bool send_mqtt_cfg_needed = false;
-bool gotIP_flag = false;
-bool disconnected_flag = false;
+volatile bool gotIP_flag = false;
+volatile bool disconnected_flag = false;
 bool ota_update_started = false;
 
 int periodicTimerInterval = 60;
@@ -144,6 +144,7 @@ void mqttCallback(char *topic, byte *payload, unsigned int length);
 void mqttConnect();
 time_t getBootTime();
 void handleESPInfo();
+void startTemperatureConversion();
 void setTemperatureFromSensor();
 void setupHA();
 void handlePrometheusMetrics();

@@ -758,24 +758,20 @@ float BWC::_estHeatingTime()
 
     // double hoursRemaining = fraction / netRisePerHour;
 
-    double degAboveAmbient;
-    double deltaTemp = targetInC - _virtual_temp;
-    double coolingPerHour;
-    double netRisePerHour;
-    double hoursRemaining = 0;
-    //iterate up to target
-    for(float i = 0; i <= deltaTemp; i += 0.01)
-    {
-        degAboveAmbient = _virtual_temp + i - _ambient_temp;
-        coolingPerHour = degAboveAmbient / _R_COOLING;
-        netRisePerHour = _heating_degperhour - coolingPerHour;
-        if(netRisePerHour <= 0) return -1; //Never
-        hoursRemaining += 0.01 / netRisePerHour;
-    }
-
+    // Model: du/dt = h - u/R, where u = temp above ambient, h = heating deg/hour
+    // and R = cooling constant. Solving from u1 (now) to u2 (target) gives
+    //   t = R * ln((h*R - u1) / (h*R - u2))
+    // which is valid if h*R > u2 (otherwise the target is never reached).
+    // This replaces a loop of thousands of software float/double steps.
+    if(_R_COOLING <= 0) return -1; //Never
+    const float u1 = _virtual_temp - (float)_ambient_temp;
+    const float u2 = (float)targetInC - (float)_ambient_temp;
+    const float hR = _heating_degperhour * _R_COOLING;
+    if(hR <= u2) return -1; //Never
+    const float hoursRemaining = _R_COOLING * logf((hR - u1) / (hR - u2));
     if(hoursRemaining >= 0)
         return hoursRemaining;
-    else 
+    else
         return -1; //Never
 }
 
@@ -995,7 +991,8 @@ void BWC::getJSONStates(String &rtn) {
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    DynamicJsonDocument doc(1536);
+    // 28 members (16 bytes each) + ~140 bytes of keys = ~600 bytes
+    DynamicJsonDocument doc(1024);
 
     // Set the values in the document
     doc[F("CONTENT")] = F("STATES");
@@ -1151,12 +1148,21 @@ void BWC::getJSONSettings(String &rtn){
     BWC_YIELD;
 }
 
+/* Capacity needed to serialize the command queue (instead of always allocating 8 KB,
+   which may not be available as one block on a fragmented heap). */
+static size_t cmdqJsonCapacity(const std::vector<command_que_item> &que)
+{
+    size_t text_len = 0;
+    for(const auto &item : que) text_len += item.text.length() + 1;
+    return JSON_OBJECT_SIZE(6) + 5 * JSON_ARRAY_SIZE(que.size()) + text_len + 128; // 128: keys + margin
+}
+
 String BWC::getJSONCommandQueue(){
     //feed the dog
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    DynamicJsonDocument doc(8192);
+    DynamicJsonDocument doc(cmdqJsonCapacity(_command_que));
     // Set the values in the document
     doc[F("LEN")] = _command_que.size();
     for(unsigned int i = 0; i < _command_que.size(); i++){
@@ -1169,7 +1175,7 @@ String BWC::getJSONCommandQueue(){
 
     // Serialize JSON to file
     String jsonmsg;
-    if (serializeJson(doc, jsonmsg) == 0) {
+    if (doc.overflowed() || serializeJson(doc, jsonmsg) == 0) {
         jsonmsg = F("{\"error\": \"Failed to serialize cmdq\"}");
     }
     BWC_YIELD;
@@ -1653,19 +1659,18 @@ void BWC::_saveCommandQueue(){
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    File file = LittleFS.open(F("cmdq.json"), "w");
-    if (!file) {
-        BWC_LOG_P(PSTR("Failed to save cmdq.json\n"),0);
-        return;
-    } else {
-        BWC_LOG_P(PSTR("Writing cmdq.json\n"),0);
-    }
     /*Do not save instant reboot command. Don't ask me how I know.*/
-    if(_command_que.size())
-        if(_command_que[0].cmd == REBOOTESP && _command_que[0].interval == 0) return;
-    DynamicJsonDocument doc(8192);
+    /*(The file is truncated, as before, so the queue is not restored after the reboot.)*/
+    if(_command_que.size() && _command_que[0].cmd == REBOOTESP && _command_que[0].interval == 0)
+    {
+        File file = LittleFS.open(F("cmdq.json"), "w");
+        if(file) file.close();
+        return;
+    }
 
-    // Set the values in the document
+    // Build the document before opening the file: opening with "w" truncates it,
+    // so the old queue must not be destroyed if we run out of memory.
+    DynamicJsonDocument doc(cmdqJsonCapacity(_command_que));
     doc[F("LEN")] = _command_que.size();
     for(unsigned int i = 0; i < _command_que.size(); i++){
         doc[F("CMD")][i] = _command_que[i].cmd;
@@ -1674,14 +1679,21 @@ void BWC::_saveCommandQueue(){
         doc[F("INTERVAL")][i] = _command_que[i].interval;
         doc[F("TXT")][i] = _command_que[i].text;
     }
-    // Serialize JSON to file
-    size_t err = serializeJson(doc, file);
-    if (err == 0) {
-        // BWC_LOG_P(PSTR("\nFailed to serialize cmdq.json\n"),0);
-    } else {
-        // BWC_LOG_P(PSTR("%s\n"),s.c_str());
+    if(doc.overflowed()) {
+        BWC_LOG_P(PSTR("cmdq: not enough memory to serialize, keeping old file\n"),0);
+        return;
     }
 
+    File file = LittleFS.open(F("cmdq.json"), "w");
+    if (!file) {
+        BWC_LOG_P(PSTR("Failed to save cmdq.json\n"),0);
+        return;
+    }
+    BWC_LOG_P(PSTR("Writing cmdq.json\n"),0);
+    // Serialize JSON to file
+    if (serializeJson(doc, file) == 0) {
+        // BWC_LOG_P(PSTR("\nFailed to serialize cmdq.json\n"),0);
+    }
     file.close();
     BWC_YIELD;
 }

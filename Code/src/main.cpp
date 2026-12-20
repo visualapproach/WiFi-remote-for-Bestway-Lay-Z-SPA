@@ -12,6 +12,11 @@ uint32_t heap_water_mark;
 OneWire *oneWire;
 // Pass our oneWire reference to Dallas Temperature sensor
 DallasTemperature *tempSensors;
+// Non-blocking DS18B20 reading: start a conversion, read the result when ready
+DeviceAddress tempSensorAddress;
+bool tempSensorAddressValid = false;
+bool tempConversionPending = false;
+unsigned long tempConversionStart = 0;
 
 WiFiEventHandler gotIpEventHandler, disconnectedEventHandler;
 void cb_gotIP(const WiFiEventStationModeGotIP &event)
@@ -103,6 +108,8 @@ void setup()
         HeapSelectIram ephemeral;
         oneWire->begin(bwc->tempSensorPin);
         tempSensors->begin();
+        // Don't block the main loop for ~750 ms while the sensor converts
+        tempSensors->setWaitForConversion(false);
     }
     bwc->print("---"); // No overloaded function exists for the F() macro
     bwc->print(FW_VERSION);
@@ -153,7 +160,7 @@ void loop()
             // publish pretty button name if display button is pressed (or NOBTN if released)
             if (!msg.equals(prevButtonName))
             {
-                mqttClient->publish((String(mqtt_info->mqttBaseTopic) + "/button").c_str(), String(msg).c_str(), true);
+                mqttClient->publish((String(mqtt_info->mqttBaseTopic) + "/button").c_str(), msg.c_str(), true);
                 prevButtonName = msg;
             }
             if (newData || sendMQTTFlag)
@@ -206,6 +213,12 @@ void loop()
             mqttConnect();
         }
         // Leverage the pre-existing periodicTimerFlag to also set temperature, if enabled
+        startTemperatureConversion();
+    }
+    // Read the temperature when the conversion has had time to finish
+    if (tempConversionPending && (millis() - tempConversionStart >= tempSensors->millisToWaitForConversion()))
+    {
+        tempConversionPending = false;
         setTemperatureFromSensor();
     }
 
@@ -531,8 +544,11 @@ void stopall()
         ntpCheck_ticker->detach();
     // if(checkWifi_ticker->active()) checkWifi_ticker->detach();
     // bwc->saveSettings();
+    tempConversionPending = false;
     delete tempSensors;
+    tempSensors = nullptr;
     delete oneWire;
+    oneWire = nullptr;
     BWC_LOG_P(PSTR("MQTT > stopping\n"), 0);
     if (mqtt_info->useMqtt)
         mqttClient->disconnect();
@@ -2373,12 +2389,32 @@ void handleESPInfo()
 #endif
 }
 
+/**
+ * Start a temperature conversion without waiting for it.
+ * The result is read by setTemperatureFromSensor() from loop() when ready.
+ */
+void startTemperatureConversion()
+{
+    if (!bwc->hasTempSensor || tempSensors == nullptr)
+        return;
+    // Look up the sensor address once instead of searching the bus on every read
+    if (!tempSensorAddressValid)
+        tempSensorAddressValid = tempSensors->getAddress(tempSensorAddress, 0);
+    if (!tempSensorAddressValid)
+        return;
+    tempSensors->requestTemperaturesByAddress(tempSensorAddress);
+    tempConversionStart = millis();
+    tempConversionPending = true;
+}
+
 void setTemperatureFromSensor()
 {
-    if (bwc->hasTempSensor)
+    if (bwc->hasTempSensor && tempSensors != nullptr && tempSensorAddressValid)
     {
-        tempSensors->requestTemperatures();
-        float temperatureC = tempSensors->getTempCByIndex(0);
+        float temperatureC = tempSensors->getTempC(tempSensorAddress);
+        // Sensor lost (e.g. replaced): search for it again next time
+        if (temperatureC == DEVICE_DISCONNECTED_C)
+            tempSensorAddressValid = false;
         // float temperatureF = tempSensors.getTempFByIndex(0);
         // Serial.print(temperatureC);
         // Serial.println("ºC");
