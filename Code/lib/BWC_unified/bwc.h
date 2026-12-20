@@ -30,6 +30,8 @@
 #include "enums.h"
 
 constexpr int MAXCOMMANDS = 20;
+// Max number of items in the command queue (protects the heap and the 8 KB JSON buffer)
+constexpr size_t MAX_CMDQ_LEN = 40;
 
 struct command_que_item
 {
@@ -126,13 +128,13 @@ class BWC {
         void _log();
 
     private:
-        uint64_t _timestamp_secs; // seconds
-        double _energy_daily_Ws; //Wattseconds internally
-        double _energy_total_Ws; //Wattseconds internally
-        double _energy_cost_total;
-        double _energy_cost_daily;
-        unsigned long _temp_change_timestamp_ms, _heatred_change_timestamp_ms;
-        unsigned long _pump_change_timestamp_ms, _bubbles_change_timestamp_ms;
+        uint64_t _timestamp_secs = 0; // seconds
+        double _energy_daily_Ws = 0; //Wattseconds internally
+        double _energy_total_Ws = 0; //Wattseconds internally
+        double _energy_cost_total = 0;
+        double _energy_cost_daily = 0;
+        unsigned long _temp_change_timestamp_ms = 0, _heatred_change_timestamp_ms = 0;
+        unsigned long _pump_change_timestamp_ms = 0, _bubbles_change_timestamp_ms = 0;
         Ticker _save_settings_ticker;
         Ticker _scroll_text_ticker;
         std::vector<command_que_item> _command_que;
@@ -147,30 +149,30 @@ class BWC {
         uint32_t _heatingtime;
         uint32_t _airtime;
         uint32_t _jettime;
-        uint32_t _uptime_ms;
-        uint32_t _pumptime_ms;
-        uint32_t _heatingtime_ms;
-        uint32_t _airtime_ms;
-        uint32_t _jettime_ms;
+        uint32_t _uptime_ms = 0;
+        uint32_t _pumptime_ms = 0;
+        uint32_t _heatingtime_ms = 0;
+        uint32_t _airtime_ms = 0;
+        uint32_t _jettime_ms = 0;
         uint32_t _filter_rinse_interval;
         uint32_t _filter_clean_interval;
         uint32_t _filter_replace_interval;
         uint32_t _cl_interval;
-        uint32_t _virtual_temp_fix_age;
-        int _note_duration;
-        int _notification_time, _next_notification_time;
-        int _energy_power_W;
-        int _ticker_count;
+        uint32_t _virtual_temp_fix_age = 0;
+        int _note_duration = 0;
+        int _notification_time = 0, _next_notification_time = 0;
+        int _energy_power_W = 0;
+        int _ticker_count = 0;
         int _btn_sequence[4] = {NOBTN,NOBTN,NOBTN,NOBTN}; //keep track of the four latest button presses
         int _ambient_temp; //always in C internally
-        int _deltatemp;
+        int _deltatemp = 0;
         float _price;
         float _R_COOLING = 40;
         float _heating_degperhour = 1.5; //always in C internally
-        float _virtual_temp; //=virtualtempfix+calculated diff, always in C internally
+        float _virtual_temp = 20; //=virtualtempfix+calculated diff, always in C internally
         float _virtual_temp_fix; //last fixed data point to add or subtract temp from, always in C internally
         Buttons _prevbutton = NOBTN;
-        int16_t _override_dsp_brt_timer;
+        int16_t _override_dsp_brt_timer = 0;
         uint8_t _dsp_brightness;
         uint8_t _web_target = 20; 
         bool _scroll = false;
@@ -181,7 +183,7 @@ class BWC {
         bool _save_states_needed = false;
         bool _new_data_available = false;
         bool _dsp_tgt_used = true;
-        bool _notify;
+        bool _notify = false;
         bool _vt_calibrated = false;
         bool _states_are_restored = false;
 };

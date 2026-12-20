@@ -1,5 +1,6 @@
 #include "main.h"
 #include "ports.h"
+#include "spa_logic.h"
 
 #define WS_PERIOD 4.0
 // initial stack
@@ -12,6 +13,11 @@ uint32_t heap_water_mark;
 OneWire *oneWire;
 // Pass our oneWire reference to Dallas Temperature sensor
 DallasTemperature *tempSensors;
+// Non-blocking DS18B20 reading: start a conversion, read the result when ready
+DeviceAddress tempSensorAddress;
+bool tempSensorAddressValid = false;
+bool tempConversionPending = false;
+unsigned long tempConversionStart = 0;
 
 WiFiEventHandler gotIpEventHandler, disconnectedEventHandler;
 void cb_gotIP(const WiFiEventStationModeGotIP &event)
@@ -84,8 +90,9 @@ void setup()
     periodicTimer->attach(periodicTimerInterval, []
                           { periodicTimerFlag = true; });
     // delayed mqtt start
-    startComplete_ticker->attach(30, []
-                                 { bwc->restoreStates(); startComplete_ticker->detach(); delete startComplete_ticker; }); // can it destroy itself?
+    // once() detaches itself after firing. (Deleting the Ticker from inside its own callback is not safe.)
+    startComplete_ticker->once(30, []
+                               { bwc->restoreStates(); });
     // update webpage every WS_PERIOD seconds. (will also be updated on state changes)
     updateWSTimer->attach(WS_PERIOD, []
                           { sendWSFlag = true; });
@@ -102,6 +109,8 @@ void setup()
         HeapSelectIram ephemeral;
         oneWire->begin(bwc->tempSensorPin);
         tempSensors->begin();
+        // Don't block the main loop for ~750 ms while the sensor converts
+        tempSensors->setWaitForConversion(false);
     }
     bwc->print("---"); // No overloaded function exists for the F() macro
     bwc->print(FW_VERSION);
@@ -152,7 +161,7 @@ void loop()
             // publish pretty button name if display button is pressed (or NOBTN if released)
             if (!msg.equals(prevButtonName))
             {
-                mqttClient->publish((String(mqtt_info->mqttBaseTopic) + "/button").c_str(), String(msg).c_str(), true);
+                mqttClient->publish((String(mqtt_info->mqttBaseTopic) + "/button").c_str(), msg.c_str(), true);
                 prevButtonName = msg;
             }
             if (newData || sendMQTTFlag)
@@ -205,6 +214,12 @@ void loop()
             mqttConnect();
         }
         // Leverage the pre-existing periodicTimerFlag to also set temperature, if enabled
+        startTemperatureConversion();
+    }
+    // Read the temperature when the conversion has had time to finish
+    if (tempConversionPending && (millis() - tempConversionStart >= tempSensors->millisToWaitForConversion()))
+    {
+        tempConversionPending = false;
         setTemperatureFromSensor();
     }
 
@@ -297,7 +312,7 @@ void sendMQTT()
 
     // send states
     bwc->getJSONStates(json);
-    if (mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/message")).c_str(), String(json).c_str(), true))
+    if (mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/message")).c_str(), json.c_str(), true))
     {
         BWC_LOG_P(PSTR("MQTT > message published\n"), 0);
     }
@@ -309,7 +324,7 @@ void sendMQTT()
     // send times
     json.clear();
     bwc->getJSONTimes(json);
-    if (mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/times")).c_str(), String(json).c_str(), true))
+    if (mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/times")).c_str(), json.c_str(), true))
     {
         BWC_LOG_P(PSTR("MQTT > times published\n"), 0);
     }
@@ -321,7 +336,7 @@ void sendMQTT()
     // send other info
     json.clear();
     getOtherInfo(json);
-    if (mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/other")).c_str(), String(json).c_str(), true))
+    if (mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/other")).c_str(), json.c_str(), true))
     {
         BWC_LOG_P(PSTR("MQTT > other published\n"), 0);
     }
@@ -338,7 +353,7 @@ void sendMQTTConfig()
     String json;
     json.reserve(320);
     bwc->getJSONSettings(json);
-    mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/get_config")).c_str(), String(json).c_str(), true);
+    mqttClient->publish((String(mqtt_info->mqttBaseTopic) + F("/get_config")).c_str(), json.c_str(), true);
     mqttClient->loop();
     BWC_YIELD;
 }
@@ -487,6 +502,7 @@ void startOTA()
     ArduinoOTA.onStart([]()
                        {
         // Serial.println(F("OTA > Start"));
+        ota_update_started = true;
         stopall(); });
     ArduinoOTA.onEnd([]()
                      {
@@ -504,6 +520,12 @@ void startOTA()
                            // else if (error == OTA_CONNECT_ERROR) Serial.println(F("Connect Failed"));
                            // else if (error == OTA_RECEIVE_ERROR) Serial.println(F("Receive Failed"));
                            // else if (error == OTA_END_ERROR) Serial.println(F("End Failed"));
+
+                           // If the update had started, stopall() has already torn down the servers,
+                           // MQTT client and filesystem, so the main loop cannot continue safely.
+                           // (Errors before the start, e.g. a wrong password, must not reboot the device.)
+                           if (ota_update_started)
+                               ESP.restart();
                        });
     ArduinoOTA.begin();
     // Serial.println(F("OTA > ready"));
@@ -523,8 +545,11 @@ void stopall()
         ntpCheck_ticker->detach();
     // if(checkWifi_ticker->active()) checkWifi_ticker->detach();
     // bwc->saveSettings();
+    tempConversionPending = false;
     delete tempSensors;
+    tempSensors = nullptr;
     delete oneWire;
+    oneWire = nullptr;
     BWC_LOG_P(PSTR("MQTT > stopping\n"), 0);
     if (mqtt_info->useMqtt)
         mqttClient->disconnect();
@@ -786,17 +811,38 @@ void handleSetHardware()
         server->send(400, F("text/plain"), "Invalid JSON");
         return;
     }
-    server->send(200, F("text/plain"), "ok");
     sHW_config_eeprom_t hw_config_eeprom;
-    hw_config_eeprom.cioNo = doc["cio"];
-    hw_config_eeprom.dspNo = doc["dsp"];   
-    strcpy(hw_config_eeprom.pcbname, doc["pcb"].as<String>().c_str());
-    hw_config_eeprom.hasTempSensor = doc["hasTempSensor"];
+    String pcbname = doc["pcb"].as<String>();
+    if (pcbname.length() >= sizeof(hw_config_eeprom.pcbname))
+    {
+        server->send(400, F("text/plain"), F("pcb name too long"));
+        return;
+    }
+    // Pins are stored as D-numbers and later used as index into DtoGPIO[9]
     for (int i = 0; i < 8; i++)
     {
-        hw_config_eeprom.pins[i] = doc["pins"][i];
+        // The web UI sends pins as strings ("5"); as<int>() parses those too.
+        if (doc["pins"][i].isNull())
+        {
+            server->send(400, F("text/plain"), F("Missing pin number"));
+            return;
+        }
+        int pin = doc["pins"][i].as<int>();
+        if (pin < 0 || pin > 8)
+        {
+            server->send(400, F("text/plain"), F("Invalid pin number (must be 0-8)"));
+            return;
+        }
+        hw_config_eeprom.pins[i] = pin;
     }
-    hw_config_eeprom.power_levels_override = doc["pwr_levels"]["override"];
+    server->send(200, F("text/plain"), "ok");
+    hw_config_eeprom.cioNo = doc["cio"];
+    hw_config_eeprom.dspNo = doc["dsp"];
+    memset(hw_config_eeprom.pcbname, 0, sizeof(hw_config_eeprom.pcbname));
+    strncpy(hw_config_eeprom.pcbname, pcbname.c_str(), sizeof(hw_config_eeprom.pcbname) - 1);
+    // The web UI sends "0"/"1" as strings: as<bool>() would make "0" true
+    hw_config_eeprom.hasTempSensor = spa_logic::jsonFlag(doc["hasTempSensor"]);
+    hw_config_eeprom.power_levels_override = spa_logic::jsonFlag(doc["pwr_levels"]["override"]);
     hw_config_eeprom.power_levels.HEATERPOWER_STAGE1 = doc["pwr_levels"]["heater_stage1"];
     hw_config_eeprom.power_levels.HEATERPOWER_STAGE2 = doc["pwr_levels"]["heater_stage2"];
     hw_config_eeprom.power_levels.PUMPPOWER = doc["pwr_levels"]["pump"];
@@ -1223,6 +1269,40 @@ void handleDelCommand()
     server->send(200, F("text/plain"), "");
 }
 
+/**
+ * Command queue files are user named. Only allow plain names so that
+ * system files (e.g. mqtt.json with the MQTT password) cannot be copied to the
+ * publicly readable /cmdq.json, and web/system files cannot be overwritten.
+ */
+bool isValidCmdqFilename(const String &name)
+{
+    if (name.length() == 0 || name.length() > 31 || name[0] == '.')
+        return false;
+    for (unsigned int i = 0; i < name.length(); i++)
+    {
+        char c = name[i];
+        if (!isalnum((unsigned char)c) && c != '_' && c != '-' && c != '.')
+            return false;
+    }
+    String lower = name;
+    lower.toLowerCase();
+    static const char *const reserved[] = {
+        "wifi.json", "mqtt.json", "settings.json", "hwcfg.json",
+        "webconfig.json", "cmdq.json", "cmdq.backup"};
+    for (const char *r : reserved)
+    {
+        if (lower.equals(r))
+            return false;
+    }
+    static const char *const blocked_ext[] = {".txt", ".html", ".htm", ".js", ".css", ".gz", ".ico"};
+    for (const char *ext : blocked_ext)
+    {
+        if (lower.endsWith(ext))
+            return false;
+    }
+    return true;
+}
+
 void handle_cmdq_file()
 {
     if (!checkHttpPost(server->method()))
@@ -1239,8 +1319,14 @@ void handle_cmdq_file()
     }
 
     String action = doc[F("ACT")].as<String>();
+    String name = doc[F("NAME")].as<String>();
+    if (!isValidCmdqFilename(name))
+    {
+        server->send(400, F("text/plain"), F("Invalid file name. Use only A-Z a-z 0-9 _ - . (max 31 chars)"));
+        return;
+    }
     String filename = "/";
-    filename += doc[F("NAME")].as<String>();
+    filename += name;
 
     if (action.equals("load"))
     {
@@ -1463,6 +1549,9 @@ void loadWifi()
         BWC_LOG_P(PSTR("No valid wifi config in EEPROM. Using defaults.\n"),0);
         return;
     }   
+    // Make sure the strings are terminated even if the EEPROM content is corrupt
+    wifi_info_eeprom.apSsid[sizeof(wifi_info_eeprom.apSsid) - 1] = '\0';
+    wifi_info_eeprom.apPwd[sizeof(wifi_info_eeprom.apPwd) - 1] = '\0';
     wifi_info->apSsid = String(wifi_info_eeprom.apSsid);
     wifi_info->apPwd = String(wifi_info_eeprom.apPwd);
     BWC_LOG_P(PSTR("Loaded WiFi config: %s\n"), wifi_info->apSsid.c_str());
@@ -1489,8 +1578,9 @@ void loadWifi()
 
 /**
  * save WiFi json configuration to EEPROM
+ * returns false if nothing was saved
  */
-void saveWifi()
+bool saveWifi()
 {
     // File file = LittleFS.open(F("/wifi.json"), "w");
     // if (!file)
@@ -1528,7 +1618,8 @@ void saveWifi()
     BWC_LOG_P(PSTR("Size of eeprom: %d\n"), sizeof(sWifi_info_eeprom_t)+sizeof(sMQTT_info_eeprom_t)+sizeof(sHW_config_eeprom_t));
     if(wifi_info->apSsid.length() >= sizeof(wifi_info_eeprom.apSsid) || wifi_info->apPwd.length() >= sizeof(wifi_info_eeprom.apPwd)) {
         BWC_LOG_P(PSTR("WiFi SSID or password too long to save to EEPROM\n"),0);
-        return;
+        EEPROM.end();
+        return false;
     }
     strcpy(wifi_info_eeprom.apSsid, wifi_info->apSsid.c_str());
     strcpy(wifi_info_eeprom.apPwd, wifi_info->apPwd.c_str());
@@ -1552,8 +1643,9 @@ void saveWifi()
     wifi_info_eeprom.noModemSleep = wifi_info->noModemSleep;
     wifi_info_eeprom.phyMode = wifi_info->phyMode;
     EEPROM.put(0, wifi_info_eeprom);
-    EEPROM.commit();
+    bool ok = EEPROM.commit();
     EEPROM.end();
+    return ok;
 }
 
 /**
@@ -1613,7 +1705,7 @@ void handleSetWifi()
         server->send(400, F("text/plain"), F("Error deserializing message"));
         return;
     }
-    BWC_LOG_P(PSTR("Received WiFi config: %s\n"), message.c_str());
+    // Do not log 'message': it contains the WiFi password.
     wifi_info->enableAp = doc[F("enableAp")];
     if (doc.containsKey("enableWM"))
         wifi_info->enableWmApFallback = doc[F("enableWM")];
@@ -1630,7 +1722,11 @@ void handleSetWifi()
     if (doc.containsKey(F("txPowerDbm")))   wifi_info->txPowerDbm   = doc[F("txPowerDbm")].as<float>();
     if (doc.containsKey(F("noModemSleep"))) wifi_info->noModemSleep = doc[F("noModemSleep")].as<bool>();
     if (doc.containsKey(F("phyMode")))      wifi_info->phyMode      = doc[F("phyMode")].as<int>();
-    saveWifi();
+    if (!saveWifi())
+    {
+        server->send(400, F("text/plain"), F("Not saved: SSID (max 31) or password (max 63 chars) too long"));
+        return;
+    }
 
     server->send(200, F("text/plain"), "");
 }
@@ -1642,11 +1738,11 @@ void handleSetWifi()
  */
 void handleResetWifi()
 {
-    server->send(200, F("text/html"), F("WiFi connection reset (erase) ..."));
+    // Only one response per request is allowed
+    server->send(200, F("text/html"), F("WiFi connection reset (erase) ... the device restarts."));
     // Serial.println(F("WiFi connection reset (erase) ..."));
     resetWiFi();
 
-    server->send(200, F("text/html"), F("WiFi connection reset (erase) ... done."));
 // Serial.println(F("WiFi connection reset (erase) ... done."));
 // Serial.println(F("ESP reset ..."));
 #if defined(ESP8266)
@@ -1722,6 +1818,12 @@ void loadMqtt()
         BWC_LOG_P(PSTR("No valid MQTT config in EEPROM. Using defaults.\n"), 0);
         return;
     }
+    // Make sure the strings are terminated even if the EEPROM content is corrupt
+    mqtt_info_eeprom.mqttHost[sizeof(mqtt_info_eeprom.mqttHost) - 1] = '\0';
+    mqtt_info_eeprom.mqttUsername[sizeof(mqtt_info_eeprom.mqttUsername) - 1] = '\0';
+    mqtt_info_eeprom.mqttPassword[sizeof(mqtt_info_eeprom.mqttPassword) - 1] = '\0';
+    mqtt_info_eeprom.mqttClientId[sizeof(mqtt_info_eeprom.mqttClientId) - 1] = '\0';
+    mqtt_info_eeprom.mqttBaseTopic[sizeof(mqtt_info_eeprom.mqttBaseTopic) - 1] = '\0';
     mqtt_info->mqttHost = mqtt_info_eeprom.mqttHost;
     mqtt_info->mqttPort = mqtt_info_eeprom.mqttPort;
     mqtt_info->mqttUsername = mqtt_info_eeprom.mqttUsername;
@@ -1733,9 +1835,10 @@ void loadMqtt()
 }
 
 /**
- * save MQTT json configuration to "mqtt.json"
+ * save MQTT configuration to EEPROM
+ * returns false if nothing was saved
  */
-void saveMqtt()
+bool saveMqtt()
 {
     // File file = LittleFS.open("mqtt.json", "w");
     // if (!file)
@@ -1767,7 +1870,8 @@ void saveMqtt()
     BWC_LOG_P(PSTR("Size of mqtt_info_eeprom: %d\n"), sizeof(mqtt_info_eeprom));  
     if(mqtt_info->mqttHost.length() >= sizeof(mqtt_info_eeprom.mqttHost) || mqtt_info->mqttUsername.length() >= sizeof(mqtt_info_eeprom.mqttUsername) || mqtt_info->mqttPassword.length() >= sizeof(mqtt_info_eeprom.mqttPassword) || mqtt_info->mqttClientId.length() >= sizeof(mqtt_info_eeprom.mqttClientId) || mqtt_info->mqttBaseTopic.length() >= sizeof(mqtt_info_eeprom.mqttBaseTopic)) {
         BWC_LOG_P(PSTR("MQTT config fields too long to save to EEPROM"),0);
-        return;
+        EEPROM.end();
+        return false;
     }
     strcpy(mqtt_info_eeprom.mqttHost, mqtt_info->mqttHost.c_str());
     BWC_LOG_P(PSTR("Saving MQTT Host: %s\n"), mqtt_info->mqttHost.c_str());
@@ -1779,8 +1883,9 @@ void saveMqtt()
     strcpy(mqtt_info_eeprom.mqttBaseTopic, mqtt_info->mqttBaseTopic.c_str());
     mqtt_info_eeprom.useMqtt = mqtt_info->useMqtt;
     EEPROM.put(sizeof(sWifi_info_eeprom_t), mqtt_info_eeprom);
-    EEPROM.commit();
+    bool ok = EEPROM.commit();
     EEPROM.end();
+    return ok;
 }
 
 /**
@@ -1844,9 +1949,13 @@ void handleSetMqtt()
     mqtt_info->mqttBaseTopic = doc[F("mqttBaseTopic")].as<String>();
     mqtt_info->mqttTelemetryInterval = doc[F("mqttTelemetryInterval")];
 
+    if (!saveMqtt())
+    {
+        server->send(400, F("text/plain"), F("Not saved: host, username, password, client id and base topic may be max 31 chars"));
+        return;
+    }
     server->send(200, F("text/plain"), "");
 
-    saveMqtt();
     startMqtt();
     BWC_YIELD;
 }
@@ -2000,10 +2109,9 @@ void handleFileRemove()
  */
 void handleRestart()
 {
-    server->send(200, F("text/html"), F("ESP restart ..."));
-
+    // Only one response per request is allowed: redirect to start page
     server->sendHeader(F("Location"), "/");
-    server->send(303);
+    server->send(303, F("text/html"), F("ESP restart ..."));
 
     delay(1000);
     stopall();
@@ -2077,17 +2185,12 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
     // Serial.print(F("MQTT > Message arrived ["));
     // Serial.print(topic);
     // Serial.print(")] ");
-    for (unsigned int i = 0; i < length; i++)
-    {
-        // Serial.print((char)payload[i]);
-    }
-    // Serial.println();
+    // Note: payload is NOT null-terminated. Always use 'length'.
     if (String(topic).equals(String(mqtt_info->mqttBaseTopic) + F("/command")))
     {
         // DynamicJsonDocument doc(256);
         StaticJsonDocument<256> doc;
-        String message = (const char *)&payload[0];
-        DeserializationError error = deserializeJson(doc, message);
+        DeserializationError error = deserializeJson(doc, (const char *)payload, length);
         if (error)
         {
             return;
@@ -2112,8 +2215,7 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
     if (String(topic).equals(String(mqtt_info->mqttBaseTopic) + F("/command_batch")))
     {
         DynamicJsonDocument doc(1024);
-        String message = (const char *)&payload[0];
-        DeserializationError error = deserializeJson(doc, message);
+        DeserializationError error = deserializeJson(doc, (const char *)payload, length);
         if (error)
         {
             return;
@@ -2127,7 +2229,7 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
             int64_t value = commandItem[F("VALUE")];
             int64_t xtime = commandItem[F("XTIME")];
             int64_t interval = commandItem[F("INTERVAL")];
-            String txt = doc[F("TXT")] | "";
+            String txt = commandItem[F("TXT")] | "";
             command_que_item item;
             item.cmd = command;
             item.val = value;
@@ -2142,7 +2244,10 @@ void mqttCallback(char *topic, byte *payload, unsigned int length)
 
     if (String(topic).equals(String(mqtt_info->mqttBaseTopic) + F("/set_config")))
     {
-        String message = (const char *)&payload[0];
+        String message;
+        message.reserve(length);
+        for (unsigned int i = 0; i < length; i++)
+            message += (char)payload[i];
         bwc->setJSONSettings(message);
         send_mqtt_cfg_needed = true;
     }
@@ -2286,12 +2391,32 @@ void handleESPInfo()
 #endif
 }
 
+/**
+ * Start a temperature conversion without waiting for it.
+ * The result is read by setTemperatureFromSensor() from loop() when ready.
+ */
+void startTemperatureConversion()
+{
+    if (!bwc->hasTempSensor || tempSensors == nullptr)
+        return;
+    // Look up the sensor address once instead of searching the bus on every read
+    if (!tempSensorAddressValid)
+        tempSensorAddressValid = tempSensors->getAddress(tempSensorAddress, 0);
+    if (!tempSensorAddressValid)
+        return;
+    tempSensors->requestTemperaturesByAddress(tempSensorAddress);
+    tempConversionStart = millis();
+    tempConversionPending = true;
+}
+
 void setTemperatureFromSensor()
 {
-    if (bwc->hasTempSensor)
+    if (bwc->hasTempSensor && tempSensors != nullptr && tempSensorAddressValid)
     {
-        tempSensors->requestTemperatures();
-        float temperatureC = tempSensors->getTempCByIndex(0);
+        float temperatureC = tempSensors->getTempC(tempSensorAddress);
+        // Sensor lost (e.g. replaced): search for it again next time
+        if (temperatureC == DEVICE_DISCONNECTED_C)
+            tempSensorAddressValid = false;
         // float temperatureF = tempSensors.getTempFByIndex(0);
         // Serial.print(temperatureC);
         // Serial.println("ºC");
@@ -2330,7 +2455,7 @@ extern "C" void custom_crash_callback(struct rst_info *rst_info, uint32_t stack,
     // REASON_SOFT_RESTART     = 4,    /* software restart ,system_restart , GPIO status won’t change */
     // REASON_DEEP_SLEEP_AWAKE = 5,    /* wake up from deep-sleep */
     // REASON_EXT_SYS_RST      = 6     /* external system reset */
-    String reasons[7] = {
+    static const char *const reasons[] = {
         "REASON_DEFAULT_RST",
         "REASON_WDT_RST",
         "REASON_EXCEPTION_RST",
@@ -2339,7 +2464,9 @@ extern "C" void custom_crash_callback(struct rst_info *rst_info, uint32_t stack,
         "REASON_DEEP_SLEEP_AWAKE",
         "REASON_EXT_SYS_RST"};
 
-    snprintf(tempstring, 64, "%d (%s)\n", rst_info->reason, reasons[rst_info->reason].c_str());
+    const uint32_t no_of_reasons = sizeof(reasons) / sizeof(reasons[0]);
+    const char *reason = (rst_info->reason < no_of_reasons) ? reasons[rst_info->reason] : "UNKNOWN";
+    snprintf(tempstring, 64, "%d (%s)\n", rst_info->reason, reason);
     crashinfo += F("Reason: ");
     crashinfo += tempstring;
 
@@ -2369,14 +2496,15 @@ extern "C" void custom_crash_callback(struct rst_info *rst_info, uint32_t stack,
 
     crashinfo += F("\nstack>>>>>>>>>>>>>");
 
-    for (uint32_t iAddress = stack; iAddress < stack_end; iAddress += sizeof(uint32_t *))
+    // Four 32-bit words per line
+    for (uint32_t iAddress = stack; iAddress < stack_end; iAddress += 4 * sizeof(uint32_t))
     {
         char buf[16];
         snprintf(buf, 16, "\n%08x: ", iAddress);
         crashinfo += buf;
-        for (uint32_t i = 0; i < 4; i++)
+        for (uint32_t i = 0; i < 4 && (iAddress + i * sizeof(uint32_t)) < stack_end; i++)
         {
-            uint32_t *pValue = (uint32_t *)iAddress;
+            const uint32_t *pValue = (const uint32_t *)iAddress + i;
             snprintf(buf, 16, "%08x ", *pValue);
             crashinfo += buf;
             crashinfo += ' ';
