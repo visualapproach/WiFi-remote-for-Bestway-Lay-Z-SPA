@@ -2,6 +2,7 @@
 #include "util.h"
 #include "pitches.h"
 #include <algorithm>
+#include "spa_logic.h"
 
 BWC::BWC()
 {
@@ -434,13 +435,8 @@ void BWC::_handleCommandQ() {
     //If interval > 0 then append to commandQ with updated xtime.
     if(_command_que[0].interval > 0)
     {
-        // Jump straight to the first execution time after now.
-        // (A loop adding one interval at a time could run for billions of
-        // iterations if xtime is far in the past, and trip the watchdog.)
-        uint64_t &xtime = _command_que[0].xtime;
-        const uint64_t interval = _command_que[0].interval;
-        if(xtime <= _timestamp_secs)
-            xtime += ((_timestamp_secs - xtime) / interval + 1) * interval;
+        // Jump straight to the first execution time after now (see spa_logic.h)
+        _command_que[0].xtime = spa_logic::nextRunAfter(_command_que[0].xtime, _command_que[0].interval, _timestamp_secs);
        _command_que.push_back(_command_que[0]);
     } 
     _handlecommand(_command_que[0].cmd, _command_que[0].val, _command_que[0].text);
@@ -744,7 +740,6 @@ float BWC::_estHeatingTime()
 {
     int targetInC = cio->cio_states.target;
     if(!cio->cio_states.unit) targetInC = F2C(targetInC);
-    if(_virtual_temp > targetInC) return -2;  //Already
 
     // float degAboveAmbient = _virtual_temp - (float)_ambient_temp;
     // float fraction = 1.0f - (degAboveAmbient - floor(degAboveAmbient));
@@ -758,21 +753,9 @@ float BWC::_estHeatingTime()
 
     // double hoursRemaining = fraction / netRisePerHour;
 
-    // Model: du/dt = h - u/R, where u = temp above ambient, h = heating deg/hour
-    // and R = cooling constant. Solving from u1 (now) to u2 (target) gives
-    //   t = R * ln((h*R - u1) / (h*R - u2))
-    // which is valid if h*R > u2 (otherwise the target is never reached).
-    // This replaces a loop of thousands of software float/double steps.
-    if(_R_COOLING <= 0) return -1; //Never
-    const float u1 = _virtual_temp - (float)_ambient_temp;
-    const float u2 = (float)targetInC - (float)_ambient_temp;
-    const float hR = _heating_degperhour * _R_COOLING;
-    if(hR <= u2) return -1; //Never
-    const float hoursRemaining = _R_COOLING * logf((hR - u1) / (hR - u2));
-    if(hoursRemaining >= 0)
-        return hoursRemaining;
-    else
-        return -1; //Never
+    // Closed-form solution of the heating model (see spa_logic.h).
+    // Returns -2 if already above target, -1 if never reached.
+    return spa_logic::estHeatingHours(_virtual_temp, targetInC, _ambient_temp, _heating_degperhour, _R_COOLING);
 }
 
 //virtual temp is always C in this code and will be converted when sending externally
@@ -1148,21 +1131,12 @@ void BWC::getJSONSettings(String &rtn){
     BWC_YIELD;
 }
 
-/* Capacity needed to serialize the command queue (instead of always allocating 8 KB,
-   which may not be available as one block on a fragmented heap). */
-static size_t cmdqJsonCapacity(const std::vector<command_que_item> &que)
-{
-    size_t text_len = 0;
-    for(const auto &item : que) text_len += item.text.length() + 1;
-    return JSON_OBJECT_SIZE(6) + 5 * JSON_ARRAY_SIZE(que.size()) + text_len + 128; // 128: keys + margin
-}
-
 String BWC::getJSONCommandQueue(){
     //feed the dog
     #ifdef ESP8266
     ESP.wdtFeed();
     #endif
-    DynamicJsonDocument doc(cmdqJsonCapacity(_command_que));
+    DynamicJsonDocument doc(spa_logic::cmdqJsonCapacity(_command_que));
     // Set the values in the document
     doc[F("LEN")] = _command_que.size();
     for(unsigned int i = 0; i < _command_que.size(); i++){
@@ -1585,9 +1559,8 @@ void BWC::loadCommandQueue(){
         item.interval = doc[F("INTERVAL")][i];
         String s = doc[F("TXT")][i] | "";
         item.text = s;
-        // Move interval commands to their first execution time >= now (without looping)
-        if((item.interval > 0) && (item.xtime < now))
-            item.xtime += ((now - item.xtime + item.interval - 1) / item.interval) * item.interval;
+        // Move interval commands to their first execution time >= now (see spa_logic.h)
+        item.xtime = spa_logic::firstRunAtOrAfter(item.xtime, item.interval, now);
         _command_que.push_back(item);
     }
     file.close();
@@ -1670,7 +1643,7 @@ void BWC::_saveCommandQueue(){
 
     // Build the document before opening the file: opening with "w" truncates it,
     // so the old queue must not be destroyed if we run out of memory.
-    DynamicJsonDocument doc(cmdqJsonCapacity(_command_que));
+    DynamicJsonDocument doc(spa_logic::cmdqJsonCapacity(_command_que));
     doc[F("LEN")] = _command_que.size();
     for(unsigned int i = 0; i < _command_que.size(); i++){
         doc[F("CMD")][i] = _command_que[i].cmd;

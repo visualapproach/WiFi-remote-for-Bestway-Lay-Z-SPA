@@ -1,6 +1,7 @@
 #include "CIO_TYPE1.h"
 #include "ports.h"
 #include "util.h"
+#include "spa_logic.h"
 
 CIO_6_TYPE1 *pointerToClassCIO61;
 
@@ -110,8 +111,7 @@ if(checksum != prev_checksum) {
         cio_states.unit = (_raw_payload_from_cio[C_IDX] & (1 << C_BIT)) > 0;
 #endif
 #if FILTER_6W_SPIKES >= 1
-static uint8_t counter = 0;
-static uint8_t prev_states = 0;
+static spa_logic::SpikeFilter spike_filter;
 //Built from scratch for every packet. (If it were static, bits could only ever be
 //set by |= and never cleared, so it would soon equal prev_states forever and the
 //filter would let everything through.)
@@ -125,13 +125,7 @@ current_states |= (((_raw_payload_from_cio[REDHTR_IDX] & (1 << REDHTR_BIT)) > 0)
 current_states |= (((_raw_payload_from_cio[FLT_IDX] & (1 << FLT_BIT)) > 0) << 5);
 current_states |= (((_raw_payload_from_cio[HJT_IDX] & (1 << HJT_BIT)) > 0) << 6);
 
-if(current_states == prev_states) {
-    if(counter < 255) counter++; //saturate, don't wrap to 0
-} else {
-    counter = 0;
-    prev_states = current_states;
-}
-if(counter < FILTER_6W_SPIKES) {
+if(!spike_filter.accept(current_states, FILTER_6W_SPIKES)) {
     return;
 }
 #endif
