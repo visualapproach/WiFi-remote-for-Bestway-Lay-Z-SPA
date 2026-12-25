@@ -10,8 +10,9 @@ FW_VERSION  "2026-12-25-1426"  (UTC, YYYY-MM-DD-HHMM)
     devices running older firmware still compare correctly.
     Clean build: the date of the commit, so the same commit always gives
     the same version. Build with uncommitted changes in Code/: the time of
-    the newest changed file, so it is newer than the last commit and stays
+    the newest changed file (but never older than the commit), so it stays
     the same for the firmware and the file system image.
+    platformio_override.ini doesn't count: it is meant to be edited locally.
 
 FW_RELEASE  The release (git tag) the build comes from, from `git describe`:
     exactly on a release tag        -> "v4.4.10"
@@ -38,6 +39,8 @@ PROJECT_DIR = env.subst("$PROJECT_DIR")  # noqa: F821
 GEN_DIR = os.path.join(env.subst("$BUILD_DIR"), "fw_version")  # noqa: F821
 GEN_HEADER = os.path.join(GEN_DIR, "fw_version_gen.h")
 DATE_FORMAT = "%Y-%m-%d-%H%M"
+# In git as a starting point, but everyone has their own settings in it
+LOCAL_SETTINGS = "platformio_override.ini"
 
 
 def _git(*args):
@@ -59,7 +62,7 @@ def changed_files():
     """Tracked files in Code/ that differ from the last commit. Generated
     output outside Code/ (e.g. /firmware from publish_fw.py) doesn't count."""
     out = _git("diff", "HEAD", "--name-only", "--relative", "--", ".")
-    return [f for f in out.splitlines() if f]
+    return [f for f in out.splitlines() if f and f != LOCAL_SETTINGS]
 
 
 def get_release(dirty):
@@ -74,15 +77,14 @@ def get_release(dirty):
 
 
 def get_version(changed):
-    if changed:
-        newest = max(
-            (os.path.getmtime(os.path.join(PROJECT_DIR, f)) for f in changed
-             if os.path.exists(os.path.join(PROJECT_DIR, f))),
-            default=None,
-        )
-        if newest is not None:
-            return datetime.datetime.fromtimestamp(newest, datetime.timezone.utc).strftime(DATE_FORMAT)
-    return _git("log", "-1", "--format=%cd", "--date=format-local:" + DATE_FORMAT)
+    commit_date = _git("log", "-1", "--format=%cd", "--date=format-local:" + DATE_FORMAT)
+    times = [os.path.getmtime(path) for path in (os.path.join(PROJECT_DIR, f) for f in changed)
+             if os.path.exists(path)]
+    if not times:
+        return commit_date
+    newest = datetime.datetime.fromtimestamp(max(times), datetime.timezone.utc).strftime(DATE_FORMAT)
+    # A file can be older than the commit. The dates can be compared as text
+    return max(newest, commit_date)
 
 
 def write_header(version, release):
