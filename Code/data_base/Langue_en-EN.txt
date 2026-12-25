@@ -80,7 +80,7 @@ footer_rssi_loading=RSSI: loading status…
 
 title_chkupdatefw=Lay-Z-Spa Module | Check firmware update
 title_chkupdatefw_header=Check firmware update
-fwupdate_info=Your browser downloads the firmware from GitHub and sends it to the module, so this device needs internet access. The pump controls stop working during the update. Keep this page open until it is done. Only the firmware is updated, not the files of the web interface.
+fwupdate_info=Your browser downloads the update from GitHub and sends it to the module, so this device needs internet access. The pump controls stop working during the update. Your own files, such as settings and the command queue, are saved in the browser and restored afterwards. Keep this page open until it is done.
 fwupdate_installed=Installed version
 fwupdate_available=Available version
 fwupdate_branch=Branch
@@ -94,8 +94,13 @@ fwupdate_older=The installed version is newer than the published one.
 fwupdate_downloading=Downloading...
 fwupdate_sending=Installing...
 fwupdate_restarting=Restarting...
-fwupdate_done=The update is done.
-fwupdate_timeout=The new version didn't start. Reload this page to check the installed version.
+fwupdate_done=The update is done. Reload the page.
+fwupdate_firmware=Firmware
+fwupdate_webinterface=Web interface
+fwupdate_backup=Saving your files...
+fwupdate_restoring=Restoring your files...
+fwupdate_restore=Restore my files
+fwupdate_pending=Restore your files from the previous update first.
 fwupdate_failed=Failed:
 
 title_spaconfig=Lay-Z-Spa Module | SPA Config

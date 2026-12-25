@@ -2109,7 +2109,88 @@ void handleFileUploadDone()
 }
 
 /**
- * Receives new firmware on /update/?size=...&md5=...
+ * The file system image is first stored in the unused flash right before the file system, and then copied to its
+ * place when all of it is received and verified. An interrupted upload can't destroy the installed files that way.
+ * (ATOMIC_FS_UPDATE in the core does the same with the help of the bootloader. But when the copying is done,
+ * the bootloader tries to run the file system as if it was firmware.)
+ */
+uint32_t fsStagingAddress()
+{
+    return FS_PHYS_ADDR - fsImageSize;
+}
+
+/** returns an error message, or an empty string if there's room for the image */
+String fsStagingBegin(uint32_t size)
+{
+    // An image made for another flash layout can't be mounted, and would be formatted at startup
+    if (size != FS_PHYS_SIZE)
+        return F("the image is made for another flash layout");
+    const uint32_t sketchEnd = (ESP.getSketchSize() + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
+    if (sketchEnd + size > FS_PHYS_ADDR)
+        return F("not enough free flash");
+    fsImageSize = size;
+    fsImageReceived = 0;
+    return String();
+}
+
+bool fsStagingWrite(uint8_t *data, size_t len)
+{
+    if (fsImageReceived + len > fsImageSize)
+        return false;
+    const uint32_t address = fsStagingAddress() + fsImageReceived;
+    // Erase every sector that begins within this block
+    for (uint32_t sector = (address + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE; sector * FLASH_SECTOR_SIZE < address + len; sector++)
+    {
+        if (!ESP.flashEraseSector(sector))
+            return false;
+    }
+    if (!ESP.flashWrite(address, data, len))
+        return false;
+    fsImageReceived += len;
+    return true;
+}
+
+/** Verify what is actually written in the flash */
+bool flashMD5Matches(uint32_t address, uint32_t size, const String &md5)
+{
+    alignas(uint32_t) uint8_t buf[256];
+    MD5Builder builder;
+    builder.begin();
+    for (uint32_t offset = 0; offset < size; offset += sizeof(buf))
+    {
+        const uint32_t len = std::min((uint32_t)sizeof(buf), size - offset);
+        if (!ESP.flashRead(address + offset, buf, len))
+            return false;
+        builder.add(buf, len);
+        if (offset % FLASH_SECTOR_SIZE == 0)
+            yield();
+    }
+    builder.calculate();
+    return md5.equalsIgnoreCase(builder.toString());
+}
+
+/** Copy the verified image to the file system area. Takes up to half a minute. */
+void fsStagingInstall(const String &md5)
+{
+    std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[FLASH_SECTOR_SIZE]);
+    if (!buf)
+        return; // the installed files are untouched
+    for (int attempt = 0; attempt < 3; attempt++)
+    {
+        for (uint32_t offset = 0; offset < fsImageSize; offset += FLASH_SECTOR_SIZE)
+        {
+            ESP.flashRead(fsStagingAddress() + offset, buf.get(), FLASH_SECTOR_SIZE);
+            ESP.flashEraseSector((FS_PHYS_ADDR + offset) / FLASH_SECTOR_SIZE);
+            ESP.flashWrite(FS_PHYS_ADDR + offset, buf.get(), FLASH_SECTOR_SIZE);
+            yield();
+        }
+        if (flashMD5Matches(FS_PHYS_ADDR, fsImageSize, md5))
+            return;
+    }
+}
+
+/**
+ * Receives an update on /update/?type=...&size=...&md5=... where type is firmware (default) or filesystem.
  * The web page downloads it from GitHub, because TLS takes too much memory on the ESP8266.
  */
 void handleFirmwareUpload()
@@ -2120,23 +2201,21 @@ void handleFirmwareUpload()
         if (fwUpdateStarted)
             return; // only one file per request
         fwUpdateError = "";
-        if (!server->authenticate("admin", String(OTA_PSWD_F).c_str()))
-        {
-            fwUpdateError = F("wrong password");
-            return;
-        }
+        fwUpdateIsFs = server->arg(F("type")) == F("filesystem");
+        const uint32_t size = server->arg(F("size")).toInt();
         // Check everything that can be checked before the pump is stopped
-        if (!Update.begin(server->arg(F("size")).toInt(), U_FLASH))
-        {
-            fwUpdateError = Update.getErrorString();
-            return;
-        }
-        if (!Update.setMD5(server->arg(F("md5")).c_str()))
-        {
-            Update.end();
+        if (!server->authenticate("admin", String(OTA_PSWD_F).c_str()))
+            fwUpdateError = F("wrong password");
+        else if (server->arg(F("md5")).length() != 32)
             fwUpdateError = F("md5 is missing");
+        else if (fwUpdateIsFs)
+            fwUpdateError = fsStagingBegin(size);
+        else if (!Update.begin(size, U_FLASH))
+            fwUpdateError = Update.getErrorString();
+        if (!fwUpdateError.isEmpty())
             return;
-        }
+        if (!fwUpdateIsFs)
+            Update.setMD5(server->arg(F("md5")).c_str());
         fwUpdateStarted = true;
         stopServices();
     }
@@ -2146,18 +2225,32 @@ void handleFirmwareUpload()
     }
     else if (upload.status == UPLOAD_FILE_WRITE)
     {
-        if (fwUpdateError.isEmpty() && Update.write(upload.buf, upload.currentSize) != upload.currentSize)
+        if (!fwUpdateError.isEmpty())
+            return;
+        if (fwUpdateIsFs)
+        {
+            if (!fsStagingWrite(upload.buf, upload.currentSize))
+                fwUpdateError = F("couldn't write to the flash");
+        }
+        else if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
             fwUpdateError = Update.getErrorString();
     }
     else if (upload.status == UPLOAD_FILE_END)
     {
-        // Verifies size and MD5. The old firmware is kept if they don't match.
-        if (fwUpdateError.isEmpty() && !Update.end())
+        // Verify size and MD5. The old version is kept if they don't match.
+        if (!fwUpdateError.isEmpty())
+            return;
+        if (fwUpdateIsFs)
+        {
+            if (fsImageReceived != fsImageSize || !flashMD5Matches(fsStagingAddress(), fsImageSize, server->arg(F("md5"))))
+                fwUpdateError = F("MD5 or size mismatch");
+        }
+        else if (!Update.end())
             fwUpdateError = Update.getErrorString();
     }
     else
     {
-        // Connection lost. The new firmware isn't activated, so this restarts the old one.
+        // Connection lost. Nothing is installed yet, so this restarts the old version.
         ESP.restart();
     }
     yield();
@@ -2173,6 +2266,7 @@ void handleFirmwareUploadDone()
         server->send(400, F("text/plain"), fwUpdateError.isEmpty() ? String(F("no file")) : fwUpdateError);
         return;
     }
+    const String md5 = server->arg(F("md5"));
     server->keepAlive(false);
     if (fwUpdateError.isEmpty())
         server->send(200, F("text/plain"), F("ok"));
@@ -2182,6 +2276,8 @@ void handleFirmwareUploadDone()
     delay(500);
     server->client().stop();
     LittleFS.end();
+    if (fwUpdateIsFs && fwUpdateError.isEmpty())
+        fsStagingInstall(md5);
     ESP.restart();
     delay(3000);
 }

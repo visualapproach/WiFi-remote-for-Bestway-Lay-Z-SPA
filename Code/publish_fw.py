@@ -1,29 +1,53 @@
-# "pio run -t publish" copies the firmware to /firmware in the repository, together with the version
-# info that the web page "Check firmware update" reads. Commit and push both files to publish them.
+# "pio run -t publish" copies the firmware and the file system image to /firmware in the repository, together with
+# the version info that the web page "Check firmware update" reads. Commit and push the files to publish them.
 Import("env")
-import hashlib, json, os, re, shutil, subprocess
+import hashlib, json, os, re, shutil, subprocess, sys
 
 
 def publish(source, target, env):
     project_dir = env.subst("$PROJECT_DIR")
     out_dir = os.path.join(project_dir, "..", "firmware")
+    build_dir = env.subst("$BUILD_DIR")
     binary = env.subst("$BUILD_DIR/${PROGNAME}.bin")
+    fs_image = os.path.join(build_dir, "littlefs.bin")
+    data_dir = os.path.join(project_dir, "data")
 
     with open(os.path.join(project_dir, "lib", "BWC_unified", "FW_VERSION.h")) as f:
         version = re.search(r'FW_VERSION "(.+?)"', f.read()).group(1)
     with open(binary, "rb") as f:
-        data = f.read()
-    if version.encode() not in data:
-        print(f"ERROR: {binary} was not built from version {version}")
+        if version.encode() not in f.read():
+            print(f"ERROR: {binary} was not built from version {version}")
+            return 1
+
+    # Everything in data/ ends up in the image. Don't publish private files, such as a backup of someone's settings.
+    known = {"webversion.txt"}
+    for source_dir in ("webInterface/pages", "webInterface/static", "data_base"):
+        known.update(os.listdir(os.path.join(project_dir, source_dir)))
+    unknown = sorted(set(os.listdir(data_dir)) - known) if os.path.isdir(data_dir) else []
+    if unknown:
+        print("ERROR: move these files out of data/, they are not part of the project:", ", ".join(unknown))
         return 1
+
+    if subprocess.run([sys.executable, "-m", "platformio", "run", "-t", "buildfs", "-e", env["PIOENV"]], cwd=project_dir).returncode:
+        print("ERROR: couldn't build the file system image")
+        return 1
+
+    def info(path):
+        with open(path, "rb") as f:
+            data = f.read()
+        return {"size": len(data), "md5": hashlib.md5(data).hexdigest()}
+
+    # These are compressed by gzip_littlefs.py
+    files = sorted(name + ".gz" if name.endswith((".js", ".css", ".html", ".ico")) else name for name in os.listdir(data_dir))
+    version_info = {"version": version, **info(binary), "filesystem": {**info(fs_image), "files": files}}
 
     os.makedirs(out_dir, exist_ok=True)
     shutil.copy(binary, os.path.join(out_dir, "firmware.bin"))
-    info = {"version": version, "size": len(data), "md5": hashlib.md5(data).hexdigest()}
+    shutil.copy(fs_image, os.path.join(out_dir, "littlefs.bin"))
     with open(os.path.join(out_dir, "version.json"), "w", newline="\n") as f:
-        json.dump(info, f, indent=2)
+        json.dump(version_info, f, indent=2)
         f.write("\n")
-    print("Published to", os.path.normpath(out_dir), info)
+    print("Published", version, "to", os.path.normpath(out_dir))
 
     # Local settings end up in the binary that everyone downloads
     local = subprocess.run(["git", "diff", "HEAD", "--name-only", "--", "src/config.h", "platformio.ini", "platformio_override.ini"],
@@ -33,4 +57,4 @@ def publish(source, target, env):
 
 
 env.AddCustomTarget("publish", "$BUILD_DIR/${PROGNAME}.bin", publish, title="Publish firmware",
-                    description="Copy the firmware to /firmware for the web update")
+                    description="Copy the firmware and file system to /firmware for the web update")

@@ -30,6 +30,8 @@
 #include "util.h"
 #include "bwc_debug.h"
 #include <EEPROM.h>
+#include <flash_hal.h>
+#include <MD5Builder.h>
 
 BWC *bwc = nullptr;
 
@@ -59,6 +61,11 @@ File fsUploadFile;
 bool fsUploadFailed = false;
 /** Set when the services are stopped and new firmware is being written. The only way back is a restart */
 bool fwUpdateStarted = false;
+/** The update is a file system image, not firmware */
+bool fwUpdateIsFs = false;
+/** Size of the file system image, and how much of it that is received */
+uint32_t fsImageSize = 0;
+uint32_t fsImageReceived = 0;
 /** Why the firmware update failed, empty if it didn't */
 String fwUpdateError;
 

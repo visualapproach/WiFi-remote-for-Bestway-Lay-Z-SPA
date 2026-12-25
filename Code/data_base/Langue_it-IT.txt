@@ -79,7 +79,7 @@ footer_rssi_loading=RSSI : stato in caricamento…
 
 titolo_chkupdatefw=Modulo Lay-Z-Spa | Verifica aggiornamento firmware
 titolo_chkupdatefw_header=Verifica aggiornamento firmware
-fwupdate_info=Il browser scarica il firmware da GitHub e lo invia al modulo, quindi questo dispositivo deve avere accesso a Internet. I comandi della pompa non funzionano durante l'aggiornamento. Tenete aperta questa pagina fino al termine. Viene aggiornato solo il firmware, non i file dell'interfaccia web.
+fwupdate_info=Il browser scarica l'aggiornamento da GitHub e lo invia al modulo, quindi questo dispositivo deve avere accesso a Internet. I comandi della pompa non funzionano durante l'aggiornamento. I vostri file, come le impostazioni e la lista dei comandi, vengono salvati nel browser e ripristinati al termine. Tenete aperta questa pagina fino alla fine.
 fwupdate_installed=Versione installata
 fwupdate_available=Versione disponibile
 fwupdate_branch=Ramo
@@ -93,8 +93,13 @@ fwupdate_older=La versione installata è più recente di quella pubblicata.
 fwupdate_downloading=Download in corso...
 fwupdate_sending=Installazione in corso...
 fwupdate_restarting=Riavvio in corso...
-fwupdate_done=L'aggiornamento è completato.
-fwupdate_timeout=La nuova versione non si è avviata. Ricaricate questa pagina per verificare la versione installata.
+fwupdate_done=L'aggiornamento è completato. Ricaricate la pagina.
+fwupdate_firmware=Firmware
+fwupdate_webinterface=Interfaccia web
+fwupdate_backup=Salvataggio dei vostri file...
+fwupdate_restoring=Ripristino dei vostri file...
+fwupdate_restore=Ripristina i miei file
+fwupdate_pending=Ripristinate prima i vostri file dell'aggiornamento precedente.
 fwupdate_failed=Errore:
 
 tooltip_virtual=L'ESP tenta di tracciare la temperatura dell'acqua anche quando la pompa è spenta e la temperatura scende nella pompa mentre il grande volume d'acqua si raffredda più lentamente. Usa la temperatura ambiente. Deve essere calibrato prima dell'uso. Vedi pagina Configurazione SPA.

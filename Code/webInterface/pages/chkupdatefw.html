@@ -11,38 +11,48 @@
 {% block content %}
 <section>
   <p data-i18n="fwupdate_info">
-    Your browser downloads the firmware from GitHub and sends it to the module, so this device needs internet access.
-    The pump controls stop working during the update. Keep this page open until it is done. Only the firmware is
-    updated, not the files of the web interface.
+    Your browser downloads the update from GitHub and sends it to the module, so this device needs internet access.
+    The pump controls stop working during the update. Your own files, such as settings and the command queue, are saved
+    in the browser and restored afterwards. Keep this page open until it is done.
   </p>
 </section>
 <section>
   <form id="fwForm" onsubmit="updateFirmware(event)">
-    <table>
-      <tr>
-        <td data-i18n="fwupdate_installed">Installed version</td>
-        <td id="fwInstalled">-</td>
-      </tr>
-      <tr>
-        <td data-i18n="fwupdate_available">Available version</td>
-        <td id="fwAvailable">-</td>
-      </tr>
-      <tr>
-        <td><label for="fwBranch" data-i18n="fwupdate_branch">Branch</label></td>
-        <td>
-          <select id="fwBranch" onchange="checkFirmware()">
-            <option value="master">master</option>
-            <option value="development_v4">development_v4</option>
-          </select>
-        </td>
-      </tr>
-      <tr>
-        <td><label for="fwPassword" data-i18n="fwupdate_password">OTA password</label></td>
-        <td><input type="password" id="fwPassword" autocomplete="off" required></td>
-      </tr>
-    </table>
-    <p id="fwStatus" role="status"></p>
-    <button type="submit" class="button" id="fwButton" data-i18n="fwupdate_button" disabled>Update</button>
+    <fieldset id="fwControls" style="border:0;margin:0;padding:0;min-width:0">
+      <table>
+        <tr>
+          <td></td>
+          <td data-i18n="fwupdate_installed">Installed version</td>
+          <td data-i18n="fwupdate_available">Available version</td>
+        </tr>
+        <tr>
+          <td><label><input type="checkbox" id="fwSelect" onchange="updateButton()"> <span data-i18n="fwupdate_firmware">Firmware</span></label></td>
+          <td id="fwInstalled">-</td>
+          <td id="fwAvailable">-</td>
+        </tr>
+        <tr>
+          <td><label><input type="checkbox" id="fsSelect" onchange="updateButton()"> <span data-i18n="fwupdate_webinterface">Web interface</span></label></td>
+          <td id="fsInstalled">-</td>
+          <td id="fsAvailable">-</td>
+        </tr>
+        <tr>
+          <td><label for="fwBranch" data-i18n="fwupdate_branch">Branch</label></td>
+          <td colspan="2">
+            <select id="fwBranch" onchange="checkFirmware()">
+              <option value="master">master</option>
+              <option value="development_v4">development_v4</option>
+            </select>
+          </td>
+        </tr>
+        <tr>
+          <td><label for="fwPassword" data-i18n="fwupdate_password">OTA password</label></td>
+          <td colspan="2"><input type="password" id="fwPassword" autocomplete="off" required></td>
+        </tr>
+      </table>
+      <p id="fwStatus" role="status"></p>
+      <button type="submit" class="button" id="fwButton" data-i18n="fwupdate_button" disabled>Update</button>
+      <button type="button" class="button" id="fwRestore" data-i18n="fwupdate_restore" onclick="restoreBackup()" hidden>Restore my files</button>
+    </fieldset>
   </form>
 </section>
 {% endblock %}
