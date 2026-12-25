@@ -249,6 +249,8 @@ titel_uploader=Lay-Z-Spa Modul | Datei-Upload
 titel_uploader_header=Datei-Upload
 upload_instr1=Verwenden Sie diese Seite, um neue Dateien auf den ESP8266 hochzuladen.
 upload_instr2=Sie können komprimierte (deflate) Dateien (Dateien mit .gz-Erweiterung) verwenden, um Speicherplatz und Bandbreite zu sparen.
+upload_list_title=Hochzuladende Dateien
+upload_list_empty=Keine Dateien ausgewählt.
 btn_browse=Durchsuchen...
 btn_upload=hochladen
 

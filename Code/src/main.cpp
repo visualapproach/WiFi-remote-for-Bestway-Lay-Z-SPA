@@ -712,8 +712,7 @@ void startHttpServer()
         server->on(F("/dir/"), handleDir);
         server->on(F("/hwtest/"), handleHWtest);
         server->on(F("/inputs/"), handleInputs);
-        server->on(F("/upload.html"), HTTP_POST, []()
-                   { server->send(200, F("text/plain"), ""); }, handleFileUpload);
+        server->on(F("/upload.html"), HTTP_POST, handleFileUploadDone, handleFileUpload);
         server->on(F("/remove.html"), HTTP_POST, handleFileRemove);
         server->on(F("/remove/"), HTTP_GET, handleFileRemove);
         server->on(F("/restart/"), handleRestart);
@@ -2035,7 +2034,8 @@ void handleFileUpload()
         if (fsUploadFile)
         {
             // Write the received bytes to the file
-            fsUploadFile.write(upload.buf, upload.currentSize);
+            if (fsUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize)
+                fsUploadFailed = true; // most likely the file system is full
             // Serial.print("file write ");
             // Serial.println(path);
         }
@@ -2046,8 +2046,6 @@ void handleFileUpload()
         {
             fsUploadFile.close();
             BWC_LOG_P(PSTR("FS > upload size: %d\n"), upload.totalSize);
-            server->sendHeader(F("location"), F("success.html"));
-            server->send(303);
             if (upload.filename == "cmdq.json")
             {
                 bwc->reloadCommandQueue();
@@ -2060,14 +2058,34 @@ void handleFileUpload()
         else
         {
             BWC_LOG_P(PSTR("FA > error: %d\n"), upload.status);
-            server->send(500, F("text/plain"), F("500: couldn't create file"));
+            fsUploadFailed = true;
         }
     }
     else
     {
         BWC_LOG_P(PSTR("FA > upload aborted: %d\n"), upload.status);
-        server->send(500, F("text/plain"), F("500: upload aborted"));
+        // The client is gone, so there is no one to respond to and handleFileUploadDone() won't be called
+        if (fsUploadFile)
+            fsUploadFile.close();
+        fsUploadFailed = false;
     }
+}
+
+/**
+ * response for /upload.html, called once when all files in the request are received.
+ * Exactly one response must be sent per request. An extra one would be mistaken
+ * for the response to the next request on a keep-alive connection.
+ */
+void handleFileUploadDone()
+{
+    if (fsUploadFailed)
+    {
+        fsUploadFailed = false;
+        server->send(500, F("text/plain"), F("500: couldn't save file"));
+        return;
+    }
+    server->sendHeader(F("location"), F("success.html"));
+    server->send(303);
 }
 
 /**

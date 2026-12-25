@@ -55,6 +55,8 @@ sWifi_info *wifi_info;
 
 /** A file to store the uploads */
 File fsUploadFile;
+/** Set if any file in the current upload request couldn't be saved */
+bool fsUploadFailed = false;
 
 /** a webserver object that listens on port 80 */
 #if defined(ESP8266)
@@ -133,6 +135,7 @@ void handleGetMqtt();
 void handleSetMqtt();
 void handleDir();
 void handleFileUpload();
+void handleFileUploadDone();
 void handleFileRemove();
 void handleRestart();
 void updateStart();

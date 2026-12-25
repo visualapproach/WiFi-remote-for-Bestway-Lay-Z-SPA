@@ -312,6 +312,12 @@
       transform: translateY(-1px);
     }
 
+    .button:disabled,
+    .button_red:disabled {
+      opacity: 0.4;
+      pointer-events: none;
+    }
+
     /* Contrôles range améliorés */
     input[type="range"] {
       -webkit-appearance: none;

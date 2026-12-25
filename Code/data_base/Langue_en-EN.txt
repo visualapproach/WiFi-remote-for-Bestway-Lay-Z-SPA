@@ -240,6 +240,8 @@ title_uploader=Lay-Z-Spa Module | File Uploader
 title_uploader_header=File Uploader
 upload_instr1=Use this page to upload new files to the ESP8266.
 upload_instr2=You can use compressed (deflated) files (files with a .gz extension) to save space and bandwidth.
+upload_list_title=Files to upload
+upload_list_empty=No files selected.
 btn_browse=Browse...
 btn_upload=upload
 

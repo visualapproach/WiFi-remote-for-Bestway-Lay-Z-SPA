@@ -249,6 +249,8 @@ titulo_uploader=Módulo Lay-Z-Spa | Subida de archivos
 titulo_uploader_header=Subir archivos
 upload_instr1=Use esta página para subir nuevos archivos al ESP8266.
 upload_instr2=Puede usar archivos comprimidos (deflate) (archivos con extensión .gz) para ahorrar espacio y ancho de banda.
+upload_list_title=Archivos para subir
+upload_list_empty=Ningún archivo seleccionado.
 btn_browse=Examinar...
 btn_upload=subir
 

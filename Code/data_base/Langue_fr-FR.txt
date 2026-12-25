@@ -251,6 +251,8 @@ title_uploader=Module Lay-Z-Spa | Téléversement de fichiers
 title_uploader_header=Téléverseur de fichiers
 upload_instr1=Utilisez cette page pour téléverser de nouveaux fichiers vers l’ESP8266.
 upload_instr2=Vous pouvez utiliser des fichiers compressés (déflatés) (fichiers avec extension .gz) pour économiser de l’espace et de la bande passante.
+upload_list_title=Fichiers à téléverser
+upload_list_empty=Aucun fichier sélectionné.
 btn_browse=Parcourir...
 btn_upload=téléverser
 
