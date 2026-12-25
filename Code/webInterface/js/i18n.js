@@ -3,11 +3,11 @@
 const LANG_STORAGE_KEY = 'langueSPA'
 const DEFAULT_LANG = 'en-EN'
 
-function getTranslation(key) {
+function getTranslation(key, fallback = key) {
     if (window.translations && window.translations[key]) {
         return window.translations[key]
     }
-    return key
+    return fallback
 }
 
 function getLangueChoisie() {
@@ -52,6 +52,7 @@ function parserTraduction(contenu) {
 
 
 function appliquerTraduction(dic) {
+    window.translations = dic
     document.querySelectorAll('[data-i18n]').forEach(elem => {
         const cle = elem.getAttribute('data-i18n')
 

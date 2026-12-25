@@ -79,7 +79,23 @@ footer_rssi_loading=RSSI : statut en cours de chargement…
 
 title_chkupdatefw=Module Lay-Z-Spa | Vérifier la mise à jour du firmware
 title_chkupdatefw_header=Vérifier la mise à jour du firmware
-chkupdate_message=Cette fonctionnalité a été supprimée. Elle était trop exigeante pour l'ESP8266 et je n’ai pas réussi à faire en sorte que GitHub envoie des paquets assez petits pour qu’il les gère. Dommage, car cela fonctionnait auparavant, mais je pense que quelque chose a changé du côté de GitHub.
+fwupdate_info=Votre navigateur télécharge le firmware depuis GitHub et l’envoie au module ; cet appareil doit donc avoir accès à Internet. Les commandes de la pompe ne fonctionnent pas pendant la mise à jour. Gardez cette page ouverte jusqu’à la fin. Seul le firmware est mis à jour, pas les fichiers de l’interface web.
+fwupdate_installed=Version installée
+fwupdate_available=Version disponible
+fwupdate_branch=Branche
+fwupdate_password=Mot de passe OTA
+fwupdate_button=Mettre à jour
+fwupdate_checking=Vérification...
+fwupdate_none=Aucun firmware n’est publié sur cette branche.
+fwupdate_newer=Une version plus récente est disponible.
+fwupdate_uptodate=Vous avez la dernière version.
+fwupdate_older=La version installée est plus récente que la version publiée.
+fwupdate_downloading=Téléchargement...
+fwupdate_sending=Installation...
+fwupdate_restarting=Redémarrage...
+fwupdate_done=La mise à jour est terminée.
+fwupdate_timeout=La nouvelle version n’a pas démarré. Rechargez cette page pour vérifier la version installée.
+fwupdate_failed=Échec :
 
 tooltip_virtual=L’ESP tente de suivre la température de l’eau même lorsque la pompe est arrêtée et que la température baisse dans la pompe alors que le grand volume d’eau refroidit plus lentement. Utilise la température ambiante. Doit être calibré avant usage. Voir page SPA Config.
 tooltip_brightness=Rappel : Lorsqu’il est réglé sur « 0 », l’écran et tous les boutons de la pompe sont complètement éteints, mais s’allument pendant 5 s lorsqu’on appuie sur un bouton.

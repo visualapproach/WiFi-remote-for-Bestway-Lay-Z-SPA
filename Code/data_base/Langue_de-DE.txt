@@ -79,7 +79,23 @@ footer_rssi_loading=RSSI : Status wird geladen…
 
 titel_chkupdatefw=Lay-Z-Spa Modul | Firmware-Update prüfen
 titel_chkupdatefw_header=Firmware-Update prüfen
-chkupdate_message=Diese Funktion wurde entfernt. Sie war zu anspruchsvoll für den ESP8266 und ich konnte GitHub nicht dazu bringen, kleine genug Pakete zu senden, damit er sie verwalten kann. Schade, denn es funktionierte früher, aber ich denke, etwas hat sich auf GitHub-Seite geändert.
+fwupdate_info=Ihr Browser lädt die Firmware von GitHub herunter und sendet sie an das Modul. Dieses Gerät benötigt daher Internetzugang. Während des Updates funktioniert die Pumpensteuerung nicht. Lassen Sie diese Seite geöffnet, bis der Vorgang abgeschlossen ist. Es wird nur die Firmware aktualisiert, nicht die Dateien der Weboberfläche.
+fwupdate_installed=Installierte Version
+fwupdate_available=Verfügbare Version
+fwupdate_branch=Branch
+fwupdate_password=OTA-Passwort
+fwupdate_button=Aktualisieren
+fwupdate_checking=Wird geprüft...
+fwupdate_none=In diesem Branch ist keine Firmware veröffentlicht.
+fwupdate_newer=Eine neuere Version ist verfügbar.
+fwupdate_uptodate=Sie haben die neueste Version.
+fwupdate_older=Die installierte Version ist neuer als die veröffentlichte.
+fwupdate_downloading=Wird heruntergeladen...
+fwupdate_sending=Wird installiert...
+fwupdate_restarting=Neustart...
+fwupdate_done=Das Update ist abgeschlossen.
+fwupdate_timeout=Die neue Version wurde nicht gestartet. Laden Sie diese Seite neu, um die installierte Version zu prüfen.
+fwupdate_failed=Fehlgeschlagen:
 
 tooltip_virtual=Der ESP versucht die Wassertemperatur auch dann zu verfolgen, wenn die Pumpe gestoppt ist und die Temperatur in der Pumpe sinkt, während das große Wasservolumen langsamer abkühlt. Verwendet die Umgebungstemperatur. Muss vor Gebrauch kalibriert werden. Siehe SPA-Konfigurations-Seite.
 tooltip_brightness=Erinnerung: Wenn auf "0" eingestellt, sind die Anzeige und alle Pumpentasten komplett ausgeschaltet, leuchten aber 5 s auf, wenn eine Taste gedrückt wird.

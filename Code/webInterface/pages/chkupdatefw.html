@@ -10,10 +10,43 @@
 
 {% block content %}
 <section>
-  <p data-i18n="chkupdate_message">
-    This functionality has been removed. It was too demanding for the ESP8266, and I couldn't figure out how to make
-    GitHub send small enough packages for it to handle. Unfortunately, it used to work, but I think something has
-    changed on GitHub's side.
+  <p data-i18n="fwupdate_info">
+    Your browser downloads the firmware from GitHub and sends it to the module, so this device needs internet access.
+    The pump controls stop working during the update. Keep this page open until it is done. Only the firmware is
+    updated, not the files of the web interface.
   </p>
 </section>
+<section>
+  <form id="fwForm" onsubmit="updateFirmware(event)">
+    <table>
+      <tr>
+        <td data-i18n="fwupdate_installed">Installed version</td>
+        <td id="fwInstalled">-</td>
+      </tr>
+      <tr>
+        <td data-i18n="fwupdate_available">Available version</td>
+        <td id="fwAvailable">-</td>
+      </tr>
+      <tr>
+        <td><label for="fwBranch" data-i18n="fwupdate_branch">Branch</label></td>
+        <td>
+          <select id="fwBranch" onchange="checkFirmware()">
+            <option value="master">master</option>
+            <option value="development_v4">development_v4</option>
+          </select>
+        </td>
+      </tr>
+      <tr>
+        <td><label for="fwPassword" data-i18n="fwupdate_password">OTA password</label></td>
+        <td><input type="password" id="fwPassword" autocomplete="off" required></td>
+      </tr>
+    </table>
+    <p id="fwStatus" role="status"></p>
+    <button type="submit" class="button" id="fwButton" data-i18n="fwupdate_button" disabled>Update</button>
+  </form>
+</section>
+{% endblock %}
+
+{% block embed_scripts %}
+{% run embed_scripts('fwupdate') %}
 {% endblock %}

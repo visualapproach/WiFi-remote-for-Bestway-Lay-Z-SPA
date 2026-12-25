@@ -79,7 +79,23 @@ footer_rssi_loading=RSSI : estado cargando…
 
 titulo_chkupdatefw=Módulo Lay-Z-Spa | Verificar actualización firmware
 titulo_chkupdatefw_header=Verificar actualización firmware
-chkupdate_message=Esta funcionalidad ha sido eliminada. Era demasiado exigente para el ESP8266 y no conseguí que GitHub enviara paquetes lo suficientemente pequeños para que los manejara. Una pena, porque funcionaba antes, pero creo que algo cambió del lado de GitHub.
+fwupdate_info=Su navegador descarga el firmware de GitHub y lo envía al módulo, por lo que este dispositivo necesita acceso a Internet. Los controles de la bomba no funcionan durante la actualización. Mantenga esta página abierta hasta que termine. Solo se actualiza el firmware, no los archivos de la interfaz web.
+fwupdate_installed=Versión instalada
+fwupdate_available=Versión disponible
+fwupdate_branch=Rama
+fwupdate_password=Contraseña OTA
+fwupdate_button=Actualizar
+fwupdate_checking=Comprobando...
+fwupdate_none=No hay firmware publicado en esta rama.
+fwupdate_newer=Hay una versión más reciente disponible.
+fwupdate_uptodate=Tiene la última versión.
+fwupdate_older=La versión instalada es más reciente que la publicada.
+fwupdate_downloading=Descargando...
+fwupdate_sending=Instalando...
+fwupdate_restarting=Reiniciando...
+fwupdate_done=La actualización ha terminado.
+fwupdate_timeout=La nueva versión no se ha iniciado. Recargue esta página para comprobar la versión instalada.
+fwupdate_failed=Error:
 
 tooltip_virtual=El ESP intenta seguir la temperatura del agua incluso cuando la bomba está parada y la temperatura baja en la bomba mientras que el gran volumen de agua se enfría más lentamente. Usa la temperatura ambiente. Debe calibrarse antes del uso. Ver página Configuración SPA.
 tooltip_brightness=Recordatorio: Cuando se ajusta a "0", la pantalla y todos los botones de la bomba están completamente apagados, pero se encienden durante 5 s cuando se presiona un botón.

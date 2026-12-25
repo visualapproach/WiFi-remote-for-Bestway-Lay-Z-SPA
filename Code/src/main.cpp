@@ -531,7 +531,8 @@ void startOTA()
     // Serial.println(F("OTA > ready"));
 }
 
-void stopall()
+/** Stop everything except the web server and the file system */
+void stopServices()
 {
     BWC_LOG_P(PSTR("Stop all > Free mem before stop: %d\n"), ESP.getFreeHeap());
     bwc->stop();
@@ -558,14 +559,19 @@ void stopall()
     aWifiClient = nullptr;
     // delete mqttClient; //Compiler nagging about not deleting virtual classes.
     mqttClient = nullptr;
-    BWC_LOG_P(PSTR("HTTPServer > stopping\n"), 0);
-    server->stop();
-    delete server;
-    server = nullptr;
     BWC_LOG_P(PSTR("WS > stopping\n"), 0);
     webSocket->close();
     delete webSocket;
     webSocket = nullptr;
+}
+
+void stopall()
+{
+    stopServices();
+    BWC_LOG_P(PSTR("HTTPServer > stopping\n"), 0);
+    server->stop();
+    delete server;
+    server = nullptr;
     BWC_LOG_P(PSTR("FS > stopping\n"), 0);
     LittleFS.end();
     BWC_LOG_P(PSTR("Stop all > done. Free mem: %d\n"), ESP.getFreeHeap());
@@ -713,6 +719,9 @@ void startHttpServer()
         server->on(F("/hwtest/"), handleHWtest);
         server->on(F("/inputs/"), handleInputs);
         server->on(F("/upload.html"), HTTP_POST, handleFileUploadDone, handleFileUpload);
+        server->on(F("/update/"), HTTP_GET, []()
+                   { server->send(200, F("text/plain"), F(FW_VERSION)); });
+        server->on(F("/update/"), HTTP_POST, handleFirmwareUploadDone, handleFirmwareUpload);
         server->on(F("/remove.html"), HTTP_POST, handleFileRemove);
         server->on(F("/remove/"), HTTP_GET, handleFileRemove);
         server->on(F("/restart/"), handleRestart);
@@ -2097,6 +2106,84 @@ void handleFileUploadDone()
     }
     server->sendHeader(F("location"), F("success.html"));
     server->send(303);
+}
+
+/**
+ * Receives new firmware on /update/?size=...&md5=...
+ * The web page downloads it from GitHub, because TLS takes too much memory on the ESP8266.
+ */
+void handleFirmwareUpload()
+{
+    HTTPUpload &upload = server->upload();
+    if (upload.status == UPLOAD_FILE_START)
+    {
+        if (fwUpdateStarted)
+            return; // only one file per request
+        fwUpdateError = "";
+        if (!server->authenticate("admin", String(OTA_PSWD_F).c_str()))
+        {
+            fwUpdateError = F("wrong password");
+            return;
+        }
+        // Check everything that can be checked before the pump is stopped
+        if (!Update.begin(server->arg(F("size")).toInt(), U_FLASH))
+        {
+            fwUpdateError = Update.getErrorString();
+            return;
+        }
+        if (!Update.setMD5(server->arg(F("md5")).c_str()))
+        {
+            Update.end();
+            fwUpdateError = F("md5 is missing");
+            return;
+        }
+        fwUpdateStarted = true;
+        stopServices();
+    }
+    else if (!fwUpdateStarted)
+    {
+        return;
+    }
+    else if (upload.status == UPLOAD_FILE_WRITE)
+    {
+        if (fwUpdateError.isEmpty() && Update.write(upload.buf, upload.currentSize) != upload.currentSize)
+            fwUpdateError = Update.getErrorString();
+    }
+    else if (upload.status == UPLOAD_FILE_END)
+    {
+        // Verifies size and MD5. The old firmware is kept if they don't match.
+        if (fwUpdateError.isEmpty() && !Update.end())
+            fwUpdateError = Update.getErrorString();
+    }
+    else
+    {
+        // Connection lost. The new firmware isn't activated, so this restarts the old one.
+        ESP.restart();
+    }
+    yield();
+}
+
+/**
+ * response for /update/, called when the whole request is received
+ */
+void handleFirmwareUploadDone()
+{
+    if (!fwUpdateStarted)
+    {
+        server->send(400, F("text/plain"), fwUpdateError.isEmpty() ? String(F("no file")) : fwUpdateError);
+        return;
+    }
+    server->keepAlive(false);
+    if (fwUpdateError.isEmpty())
+        server->send(200, F("text/plain"), F("ok"));
+    else
+        server->send(500, F("text/plain"), fwUpdateError);
+    // Everything else is stopped, so restart even if the update failed
+    delay(500);
+    server->client().stop();
+    LittleFS.end();
+    ESP.restart();
+    delay(3000);
 }
 
 /**
