@@ -284,6 +284,7 @@ void getOtherInfo(String &rtn)
     doc[F("IP")] = WiFi.localIP().toString();
     doc[F("SSID")] = WiFi.SSID();
     doc[F("FW")] = FW_VERSION;
+    doc[F("FWREL")] = FW_RELEASE;
     doc[F("loopfq")] = bwc->loop_count;
     bwc->loop_count = 0;
 
@@ -531,7 +532,8 @@ void startOTA()
     // Serial.println(F("OTA > ready"));
 }
 
-void stopall()
+/** Stop everything except the web server and the file system */
+void stopServices()
 {
     BWC_LOG_P(PSTR("Stop all > Free mem before stop: %d\n"), ESP.getFreeHeap());
     bwc->stop();
@@ -558,14 +560,19 @@ void stopall()
     aWifiClient = nullptr;
     // delete mqttClient; //Compiler nagging about not deleting virtual classes.
     mqttClient = nullptr;
-    BWC_LOG_P(PSTR("HTTPServer > stopping\n"), 0);
-    server->stop();
-    delete server;
-    server = nullptr;
     BWC_LOG_P(PSTR("WS > stopping\n"), 0);
     webSocket->close();
     delete webSocket;
     webSocket = nullptr;
+}
+
+void stopall()
+{
+    stopServices();
+    BWC_LOG_P(PSTR("HTTPServer > stopping\n"), 0);
+    server->stop();
+    delete server;
+    server = nullptr;
     BWC_LOG_P(PSTR("FS > stopping\n"), 0);
     LittleFS.end();
     BWC_LOG_P(PSTR("Stop all > done. Free mem: %d\n"), ESP.getFreeHeap());
@@ -712,8 +719,10 @@ void startHttpServer()
         server->on(F("/dir/"), handleDir);
         server->on(F("/hwtest/"), handleHWtest);
         server->on(F("/inputs/"), handleInputs);
-        server->on(F("/upload.html"), HTTP_POST, []()
-                   { server->send(200, F("text/plain"), ""); }, handleFileUpload);
+        server->on(F("/upload.html"), HTTP_POST, handleFileUploadDone, handleFileUpload);
+        server->on(F("/update/"), HTTP_GET, []()
+                   { server->send(200, F("text/plain"), F(FW_VERSION)); });
+        server->on(F("/update/"), HTTP_POST, handleFirmwareUploadDone, handleFirmwareUpload);
         server->on(F("/remove.html"), HTTP_POST, handleFileRemove);
         server->on(F("/remove/"), HTTP_GET, handleFileRemove);
         server->on(F("/restart/"), handleRestart);
@@ -1971,6 +1980,17 @@ void handleDir()
     mydir.reserve(128);
     server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     server->send(200, F("text/html"), "");
+    FSInfo fs_info;
+    if (LittleFS.info(fs_info))
+    {
+        mydir += F("Free: ");
+        mydir += String(fs_info.totalBytes - fs_info.usedBytes);
+        mydir += F(" of ");
+        mydir += String(fs_info.totalBytes);
+        mydir += F(" Bytes<br><br>");
+        server->sendContent(mydir);
+        mydir.clear();
+    }
     Dir root = LittleFS.openDir("/");
     while (root.next())
     {
@@ -2035,7 +2055,8 @@ void handleFileUpload()
         if (fsUploadFile)
         {
             // Write the received bytes to the file
-            fsUploadFile.write(upload.buf, upload.currentSize);
+            if (fsUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize)
+                fsUploadFailed = true; // most likely the file system is full
             // Serial.print("file write ");
             // Serial.println(path);
         }
@@ -2046,8 +2067,6 @@ void handleFileUpload()
         {
             fsUploadFile.close();
             BWC_LOG_P(PSTR("FS > upload size: %d\n"), upload.totalSize);
-            server->sendHeader(F("location"), F("success.html"));
-            server->send(303);
             if (upload.filename == "cmdq.json")
             {
                 bwc->reloadCommandQueue();
@@ -2060,14 +2079,208 @@ void handleFileUpload()
         else
         {
             BWC_LOG_P(PSTR("FA > error: %d\n"), upload.status);
-            server->send(500, F("text/plain"), F("500: couldn't create file"));
+            fsUploadFailed = true;
         }
     }
     else
     {
         BWC_LOG_P(PSTR("FA > upload aborted: %d\n"), upload.status);
-        server->send(500, F("text/plain"), F("500: upload aborted"));
+        // The client is gone, so there is no one to respond to and handleFileUploadDone() won't be called
+        if (fsUploadFile)
+            fsUploadFile.close();
+        fsUploadFailed = false;
     }
+}
+
+/**
+ * response for /upload.html, called once when all files in the request are received.
+ * Exactly one response must be sent per request. An extra one would be mistaken
+ * for the response to the next request on a keep-alive connection.
+ */
+void handleFileUploadDone()
+{
+    if (fsUploadFailed)
+    {
+        fsUploadFailed = false;
+        server->send(500, F("text/plain"), F("500: couldn't save file"));
+        return;
+    }
+    server->sendHeader(F("location"), F("success.html"));
+    server->send(303);
+}
+
+/**
+ * The file system image is first stored in the unused flash right before the file system, and then copied to its
+ * place when all of it is received and verified. An interrupted upload can't destroy the installed files that way.
+ * (ATOMIC_FS_UPDATE in the core does the same with the help of the bootloader. But when the copying is done,
+ * the bootloader tries to run the file system as if it was firmware.)
+ */
+uint32_t fsStagingAddress()
+{
+    return FS_PHYS_ADDR - fsImageSize;
+}
+
+/** returns an error message, or an empty string if there's room for the image */
+String fsStagingBegin(uint32_t size)
+{
+    // An image made for another flash layout can't be mounted, and would be formatted at startup
+    if (size != FS_PHYS_SIZE)
+        return F("the image is made for another flash layout");
+    const uint32_t sketchEnd = (ESP.getSketchSize() + FLASH_SECTOR_SIZE - 1) & ~(FLASH_SECTOR_SIZE - 1);
+    if (sketchEnd + size > FS_PHYS_ADDR)
+        return F("not enough free flash");
+    fsImageSize = size;
+    fsImageReceived = 0;
+    return String();
+}
+
+bool fsStagingWrite(uint8_t *data, size_t len)
+{
+    if (fsImageReceived + len > fsImageSize)
+        return false;
+    const uint32_t address = fsStagingAddress() + fsImageReceived;
+    // Erase every sector that begins within this block
+    for (uint32_t sector = (address + FLASH_SECTOR_SIZE - 1) / FLASH_SECTOR_SIZE; sector * FLASH_SECTOR_SIZE < address + len; sector++)
+    {
+        if (!ESP.flashEraseSector(sector))
+            return false;
+    }
+    if (!ESP.flashWrite(address, data, len))
+        return false;
+    fsImageReceived += len;
+    return true;
+}
+
+/** Verify what is actually written in the flash */
+bool flashMD5Matches(uint32_t address, uint32_t size, const String &md5)
+{
+    alignas(uint32_t) uint8_t buf[256];
+    MD5Builder builder;
+    builder.begin();
+    for (uint32_t offset = 0; offset < size; offset += sizeof(buf))
+    {
+        const uint32_t len = std::min((uint32_t)sizeof(buf), size - offset);
+        if (!ESP.flashRead(address + offset, buf, len))
+            return false;
+        builder.add(buf, len);
+        if (offset % FLASH_SECTOR_SIZE == 0)
+            yield();
+    }
+    builder.calculate();
+    return md5.equalsIgnoreCase(builder.toString());
+}
+
+/** Copy the verified image to the file system area. Takes up to half a minute. */
+void fsStagingInstall(const String &md5)
+{
+    std::unique_ptr<uint8_t[]> buf(new (std::nothrow) uint8_t[FLASH_SECTOR_SIZE]);
+    if (!buf)
+        return; // the installed files are untouched
+    for (int attempt = 0; attempt < 3; attempt++)
+    {
+        for (uint32_t offset = 0; offset < fsImageSize; offset += FLASH_SECTOR_SIZE)
+        {
+            ESP.flashRead(fsStagingAddress() + offset, buf.get(), FLASH_SECTOR_SIZE);
+            ESP.flashEraseSector((FS_PHYS_ADDR + offset) / FLASH_SECTOR_SIZE);
+            ESP.flashWrite(FS_PHYS_ADDR + offset, buf.get(), FLASH_SECTOR_SIZE);
+            yield();
+        }
+        if (flashMD5Matches(FS_PHYS_ADDR, fsImageSize, md5))
+            return;
+    }
+}
+
+/**
+ * Receives an update on /update/?type=...&size=...&md5=... where type is firmware (default) or filesystem.
+ * The web page downloads it from GitHub, because TLS takes too much memory on the ESP8266.
+ */
+void handleFirmwareUpload()
+{
+    HTTPUpload &upload = server->upload();
+    if (upload.status == UPLOAD_FILE_START)
+    {
+        if (fwUpdateStarted)
+            return; // only one file per request
+        fwUpdateError = "";
+        fwUpdateIsFs = server->arg(F("type")) == F("filesystem");
+        const uint32_t size = server->arg(F("size")).toInt();
+        // Check everything that can be checked before the pump is stopped
+        if (!server->authenticate("admin", String(OTA_PSWD_F).c_str()))
+            fwUpdateError = F("wrong password");
+        else if (server->arg(F("md5")).length() != 32)
+            fwUpdateError = F("md5 is missing");
+        else if (fwUpdateIsFs)
+            fwUpdateError = fsStagingBegin(size);
+        else if (!Update.begin(size, U_FLASH))
+            fwUpdateError = Update.getErrorString();
+        if (!fwUpdateError.isEmpty())
+            return;
+        if (!fwUpdateIsFs)
+            Update.setMD5(server->arg(F("md5")).c_str());
+        fwUpdateStarted = true;
+        stopServices();
+    }
+    else if (!fwUpdateStarted)
+    {
+        return;
+    }
+    else if (upload.status == UPLOAD_FILE_WRITE)
+    {
+        if (!fwUpdateError.isEmpty())
+            return;
+        if (fwUpdateIsFs)
+        {
+            if (!fsStagingWrite(upload.buf, upload.currentSize))
+                fwUpdateError = F("couldn't write to the flash");
+        }
+        else if (Update.write(upload.buf, upload.currentSize) != upload.currentSize)
+            fwUpdateError = Update.getErrorString();
+    }
+    else if (upload.status == UPLOAD_FILE_END)
+    {
+        // Verify size and MD5. The old version is kept if they don't match.
+        if (!fwUpdateError.isEmpty())
+            return;
+        if (fwUpdateIsFs)
+        {
+            if (fsImageReceived != fsImageSize || !flashMD5Matches(fsStagingAddress(), fsImageSize, server->arg(F("md5"))))
+                fwUpdateError = F("MD5 or size mismatch");
+        }
+        else if (!Update.end())
+            fwUpdateError = Update.getErrorString();
+    }
+    else
+    {
+        // Connection lost. Nothing is installed yet, so this restarts the old version.
+        ESP.restart();
+    }
+    yield();
+}
+
+/**
+ * response for /update/, called when the whole request is received
+ */
+void handleFirmwareUploadDone()
+{
+    if (!fwUpdateStarted)
+    {
+        server->send(400, F("text/plain"), fwUpdateError.isEmpty() ? String(F("no file")) : fwUpdateError);
+        return;
+    }
+    const String md5 = server->arg(F("md5"));
+    server->keepAlive(false);
+    if (fwUpdateError.isEmpty())
+        server->send(200, F("text/plain"), F("ok"));
+    else
+        server->send(500, F("text/plain"), fwUpdateError);
+    // Everything else is stopped, so restart even if the update failed
+    delay(500);
+    server->client().stop();
+    LittleFS.end();
+    if (fwUpdateIsFs && fwUpdateError.isEmpty())
+        fsStagingInstall(md5);
+    ESP.restart();
+    delay(3000);
 }
 
 /**

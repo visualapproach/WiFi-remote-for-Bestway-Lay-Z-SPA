@@ -182,7 +182,7 @@ void setupHA()
     devicedoc[(_dev)][(_manufacturer)] = F("Visualapproach");
     devicedoc[(_dev)][(_model)] = bwc->getModel();
     devicedoc[(_dev)][(_name)] = mqtt_info->mqttBaseTopic;
-    devicedoc[(_dev)][(_sw_v)] = FW_VERSION;
+    devicedoc[(_dev)][(_sw_v)] = FW_RELEASE; // string literal: not copied into the document
 
 
     DynamicJsonDocument doc(1580);

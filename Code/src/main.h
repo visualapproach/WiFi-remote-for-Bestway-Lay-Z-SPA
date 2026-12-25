@@ -30,6 +30,8 @@
 #include "util.h"
 #include "bwc_debug.h"
 #include <EEPROM.h>
+#include <flash_hal.h>
+#include <MD5Builder.h>
 
 BWC *bwc = nullptr;
 
@@ -55,6 +57,17 @@ sWifi_info *wifi_info;
 
 /** A file to store the uploads */
 File fsUploadFile;
+/** Set if any file in the current upload request couldn't be saved */
+bool fsUploadFailed = false;
+/** Set when the services are stopped and new firmware is being written. The only way back is a restart */
+bool fwUpdateStarted = false;
+/** The update is a file system image, not firmware */
+bool fwUpdateIsFs = false;
+/** Size of the file system image, and how much of it that is received */
+uint32_t fsImageSize = 0;
+uint32_t fsImageReceived = 0;
+/** Why the firmware update failed, empty if it didn't */
+String fwUpdateError;
 
 /** a webserver object that listens on port 80 */
 #if defined(ESP8266)
@@ -97,6 +110,7 @@ void checkNTP_ISR();
 void checkNTP();
 void startNTP();
 void startOTA();
+void stopServices();
 void stopall();
 void pause_all(bool action);
 void startWebSocket();
@@ -133,6 +147,9 @@ void handleGetMqtt();
 void handleSetMqtt();
 void handleDir();
 void handleFileUpload();
+void handleFileUploadDone();
+void handleFirmwareUpload();
+void handleFirmwareUploadDone();
 void handleFileRemove();
 void handleRestart();
 void updateStart();

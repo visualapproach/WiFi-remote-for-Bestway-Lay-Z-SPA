@@ -1,0 +1,109 @@
+# Builds the firmware and the filesystem image when a release is published on
+# GitHub, and attaches them to that release.
+#
+# How to release:
+#   1. Merge everything for the release into master.
+#   2. On GitHub: Releases > Draft a new release > choose a new tag such as
+#      v4.4.10 on target master > write or generate release notes > Publish.
+#   3. This workflow builds with FW_RELEASE = the tag (see Code/version.py) and
+#      uploads firmware-<tag>.bin, littlefs-<tag>.bin and SHA256SUMS.txt.
+#
+# Tick "Set as a pre-release" to release a test build (tag e.g. v4.5.0-beta.1)
+# from another branch such as development_v4.
+
+name: Build release firmware
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write # needed to upload the files to the release
+
+concurrency:
+  group: release-${{ github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+      PRERELEASE: ${{ github.event.release.prerelease }}
+      # Use the release tag even if another tag points at the same commit
+      FW_RELEASE_OVERRIDE: ${{ github.event.release.tag_name }}
+    defaults:
+      run:
+        working-directory: Code
+
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          fetch-depth: 0 # git describe needs the history and the tags
+
+      - name: Check the tag
+        run: |
+          if [[ "$PRERELEASE" == "true" ]]; then
+            pattern='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
+            example='v4.5.0 or v4.5.0-beta.1'
+          else
+            pattern='^v[0-9]+\.[0-9]+\.[0-9]+$'
+            example='v4.5.0'
+          fi
+          if [[ ! "$TAG" =~ $pattern ]]; then
+            echo "::error::Tag '$TAG' is not a valid version. Use e.g. $example."
+            exit 1
+          fi
+          if [[ "$PRERELEASE" != "true" ]] && ! git merge-base --is-ancestor HEAD origin/master; then
+            echo "::error::Tag '$TAG' is not on master. Releases must be made from master (or be marked as pre-release)."
+            exit 1
+          fi
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.platformio/.cache
+            ~/.platformio/packages
+            ~/.platformio/platforms
+          key: pio-${{ runner.os }}-${{ hashFiles('Code/platformio.ini') }}
+
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+
+      - name: Run unit tests
+        run: pio test -e native
+
+      - name: Build firmware
+        run: pio run -e nodemcuv2
+
+      - name: Build filesystem image
+        run: pio run -e nodemcuv2 -t buildfs
+
+      - name: Check that the firmware carries the tag as release
+        run: |
+          header=.pio/build/nodemcuv2/fw_version/fw_version_gen.h
+          cat "$header"
+          if ! grep -qF "#define FW_RELEASE \"$TAG\"" "$header"; then
+            echo "::error::FW_RELEASE in the build does not match the tag '$TAG'."
+            exit 1
+          fi
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp .pio/build/nodemcuv2/firmware.bin "dist/firmware-$TAG.bin"
+          cp .pio/build/nodemcuv2/littlefs.bin "dist/littlefs-$TAG.bin"
+          (cd dist && sha256sum *.bin > SHA256SUMS.txt)
+          ls -l dist
+
+      - name: Attach the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/* --clobber

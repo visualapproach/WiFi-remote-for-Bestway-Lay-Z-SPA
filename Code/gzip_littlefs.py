@@ -1,5 +1,5 @@
 Import("env")
-import shutil, pathlib, gzip, os
+import shutil, pathlib, gzip, os, re
 
 from webInterface.build import build_web_interface
 
@@ -49,6 +49,12 @@ def copy_gzip_data(source, target, env):
         shutil.copytree(src, dst, dirs_exist_ok=True)
       else:
         shutil.copy2(src, dst)
+
+  # Lets the web page "Check firmware update" see which version of the web interface is installed
+  # Set by version.py, the same value as FW_VERSION in the firmware
+  version = env.get("FW_VERSION", "unknown")
+  with open(os.path.join(data_dir, "webversion.txt"), "w") as f:
+    f.write(version)
 
   print("zipping html files")
   shutil.copytree(data_dir, data_zip_dir, copy_function=copy_data, dirs_exist_ok=True)

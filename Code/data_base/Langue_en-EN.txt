@@ -80,7 +80,28 @@ footer_rssi_loading=RSSI: loading status…
 
 title_chkupdatefw=Lay-Z-Spa Module | Check firmware update
 title_chkupdatefw_header=Check firmware update
-chkupdatefw_note=This feature is removed. It was too demanding for the ESP8266 and I couldn't get GitHub to send smaller chunks that the ESP8266 could handle. Sad, because it worked earlier, but I think something changed on the GitHub side.
+fwupdate_info=Your browser downloads the update from GitHub and sends it to the module, so this device needs internet access. The pump controls stop working during the update. Your own files, such as settings and the command queue, are saved in the browser and restored afterwards. Keep this page open until it is done.
+fwupdate_installed=Installed version
+fwupdate_available=Available version
+fwupdate_branch=Branch
+fwupdate_password=OTA password
+fwupdate_button=Update
+fwupdate_checking=Checking...
+fwupdate_none=No firmware is published on this branch.
+fwupdate_newer=A newer version is available.
+fwupdate_uptodate=You have the latest version.
+fwupdate_older=The installed version is newer than the published one.
+fwupdate_downloading=Downloading...
+fwupdate_sending=Installing...
+fwupdate_restarting=Restarting...
+fwupdate_done=The update is done. Reload the page.
+fwupdate_firmware=Firmware
+fwupdate_webinterface=Web interface
+fwupdate_backup=Saving your files...
+fwupdate_restoring=Restoring your files...
+fwupdate_restore=Restore my files
+fwupdate_pending=Restore your files from the previous update first.
+fwupdate_failed=Failed:
 
 title_spaconfig=Lay-Z-Spa Module | SPA Config
 
@@ -240,6 +261,8 @@ title_uploader=Lay-Z-Spa Module | File Uploader
 title_uploader_header=File Uploader
 upload_instr1=Use this page to upload new files to the ESP8266.
 upload_instr2=You can use compressed (deflated) files (files with a .gz extension) to save space and bandwidth.
+upload_list_title=Files to upload
+upload_list_empty=No files selected.
 btn_browse=Browse...
 btn_upload=upload
 

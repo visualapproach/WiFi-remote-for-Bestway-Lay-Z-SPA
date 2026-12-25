@@ -171,7 +171,7 @@ function handlemsg(e) {
             "CONNECT_UNAUTHORIZED", // 5 / the client was not authorized to connect
         ]
         document.getElementById("mqtt").innerHTML = "MQTT: " + mqtt_states[msgobj.MQTT + 4]
-        document.getElementById("fw").innerHTML = "Firmware: " + msgobj.FW
+        document.getElementById("fw").innerHTML = "Firmware: " + (msgobj.FWREL ? msgobj.FWREL + " (" + msgobj.FW + ")" : msgobj.FW)
         document.getElementById("model").innerHTML = "Model: " + msgobj.MODEL
         document.getElementById("rssi").innerHTML = "RSSI: " + msgobj.RSSI
 

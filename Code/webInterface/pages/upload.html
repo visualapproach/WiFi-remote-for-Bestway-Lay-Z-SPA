@@ -14,13 +14,23 @@
 	<p data-i18n="upload_instr2">You can use compressed (deflated) files (files with a .gz extension) to save
 		space and bandwidth.</p>
 </section>
+<section>
+	<h2 data-i18n="upload_list_title">Files to upload</h2>
+	<p id="uploadEmpty" data-i18n="upload_list_empty">No files selected.</p>
+	<table id="uploadList"></table>
+</section>
 {% endblock %}
 
 {% block footer %}
-<form method="post" enctype="multipart/form-data" style="margin: 0px auto 8px auto">
+<form method="post" enctype="multipart/form-data" onsubmit="uploadFiles(event)" style="margin: 0px auto 8px auto">
 	<label class="button" for="browse_for_file" id="select_image" data-i18n="btn_browse">Browse...</label>
 	<input type="file" id="browse_for_file" name="Choose file" style="visibility:hidden;position:absolute"
+		multiple onchange="addFiles(this)"
 		accept=".txt,.gz,.html,.ico,.js,.css,.mel,.png,.json">
-	<button type="submit" class="button" data-i18n="btn_upload">upload</button>
+	<button type="submit" class="button" id="uploadButton" data-i18n="btn_upload">upload</button>
 </form>
+{% endblock %}
+
+{% block embed_scripts %}
+{% run embed_scripts('upload') %}
 {% endblock %}
