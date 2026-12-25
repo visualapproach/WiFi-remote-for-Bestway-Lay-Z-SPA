@@ -24,6 +24,11 @@
       line-height: 1.5;
     }
 
+    /* Page background outside #site */
+    html.darkmode {
+      background: #1e1e1e;
+    }
+
     .darkmode body {
       color: #b0b0b0;
     }
@@ -344,6 +349,11 @@
       height: clamp(28px, 7vw, 34px);
     }
 
+    /* Hide the native checkbox behind the slider */
+    .switch input {
+      opacity: 0;
+    }
+
     .slider {
       position: absolute;
       cursor: pointer;
@@ -378,6 +388,11 @@
     input:checked + .slider:before {
       transform: translateX(clamp(16px, 4vw, 22px)) translateY(50%);
       background-color: white;
+    }
+
+    /* The header has the accent color too, so the checked track needs its own color there */
+    #darkModeForm input:checked + .slider {
+      background-color: rgba(255,255,255,0.35);
     }
 
     /* États spéciaux pour le chauffage */
