@@ -37,4 +37,6 @@ Code/.vscode/extensions.json
 
 ## filesystem
 Code/data/
+# Local settings. This file IS in the repository on purpose, as a starting point: don't untrack it, and
+# don't commit changes to it. As long as it never changes here, "git pull" leaves everyone's own copy alone.
 Code/platformio_override.ini
