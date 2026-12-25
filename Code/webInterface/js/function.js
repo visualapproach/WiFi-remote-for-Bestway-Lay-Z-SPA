@@ -28,37 +28,24 @@ function validatePassword(id) {
 }
 
 // Function to update the displayed number
-function updateNumber(opt, parent) {
-    const parentElement = parent.parentElement
-    const numDisplay = parentElement.querySelector(".numDisplay")
-    let number = parseInt(numDisplay.textContent)
-    if (opt == "up") number += 1
-    if (opt == "dn") number -= 1
-    numDisplay.textContent = number
+function updateNumber(input) {
+    // not every selector has a separate display (e.g. brightness shows the input itself)
+    const numDisplay = input.parentElement.querySelector(".numDisplay")
+    if (numDisplay) numDisplay.textContent = input.value
 }
 
 function increaseNumber(id) {
     const x = document.getElementById(id)
     let val = Number(x.value)
-    const max = x.max
-    if (max > val) {
-        val += 1
-        x.value = val
-    }
-    const opt = "up"
-    updateNumber(opt, x)
+    if (Number(x.max) > val) x.value = val + 1
+    updateNumber(x)
 }
 
 function decreaseNumber(id) {
     const x = document.getElementById(id)
     let val = Number(x.value)
-    const min = x.min
-    if (min < val) {
-        val -= 1
-        x.value = val
-    }
-    const opt = "dn"
-    updateNumber(opt, x)
+    if (Number(x.min) < val) x.value = val - 1
+    updateNumber(x)
 }
 
 function buttonConfirm(elem, text = "", timeout = 3, reset = true) {

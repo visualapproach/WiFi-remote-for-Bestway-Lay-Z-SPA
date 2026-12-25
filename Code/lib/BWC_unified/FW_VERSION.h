@@ -1,1 +1,1 @@
-#define FW_VERSION "2026-12-20-1236"
+#define FW_VERSION "2026-12-25-1249"
