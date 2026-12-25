@@ -12,8 +12,9 @@ def publish(source, target, env):
     fs_image = os.path.join(build_dir, "littlefs.bin")
     data_dir = os.path.join(project_dir, "data")
 
-    with open(os.path.join(project_dir, "lib", "BWC_unified", "FW_VERSION.h")) as f:
-        version = re.search(r'FW_VERSION "(.+?)"', f.read()).group(1)
+    # Set by version.py from git (FW_VERSION.h only includes the generated header)
+    version = env.get("FW_VERSION", "unknown")
+    release = env.get("FW_RELEASE", "unknown")
     with open(binary, "rb") as f:
         if version.encode() not in f.read():
             print(f"ERROR: {binary} was not built from version {version}")
@@ -39,7 +40,7 @@ def publish(source, target, env):
 
     # These are compressed by gzip_littlefs.py
     files = sorted(name + ".gz" if name.endswith((".js", ".css", ".html", ".ico")) else name for name in os.listdir(data_dir))
-    version_info = {"version": version, **info(binary), "filesystem": {**info(fs_image), "files": files}}
+    version_info = {"version": version, "release": release, **info(binary), "filesystem": {**info(fs_image), "files": files}}
 
     os.makedirs(out_dir, exist_ok=True)
     shutil.copy(binary, os.path.join(out_dir, "firmware.bin"))
@@ -47,7 +48,7 @@ def publish(source, target, env):
     with open(os.path.join(out_dir, "version.json"), "w", newline="\n") as f:
         json.dump(version_info, f, indent=2)
         f.write("\n")
-    print("Published", version, "to", os.path.normpath(out_dir))
+    print("Published", version, "(" + release + ")", "to", os.path.normpath(out_dir))
 
     # Local settings end up in the binary that everyone downloads
     local = subprocess.run(["git", "diff", "HEAD", "--name-only", "--", "src/config.h", "platformio.ini", "platformio_override.ini"],

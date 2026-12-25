@@ -73,7 +73,8 @@ async function checkFirmware() {
         const info = await response.json()
         if (branch != fwElement("fwBranch").value) return
         fwInfo = info
-        fwElement("fwAvailable").textContent = info.version
+        // "release" (the git tag) is only in version.json files published by newer builds
+        fwElement("fwAvailable").textContent = info.release ? info.version + " (" + info.release + ")" : info.version
         fwElement("fsAvailable").textContent = info.filesystem ? info.version : "-"
         fwElement("fsSelect").disabled = !info.filesystem
         // versions are dates (YYYY-MM-DD-HHMM), so they can be compared as text

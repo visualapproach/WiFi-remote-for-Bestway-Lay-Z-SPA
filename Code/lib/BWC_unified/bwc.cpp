@@ -264,7 +264,7 @@ void BWC::_log()
     char tm_string[64];
     strftime(tm_string, 64, "%F %T", p_time_tm);
     file.print(tm_string);
-    file.printf_P(PSTR("UTC.  SW:%s \nCIO-ESP:"), FW_VERSION);
+    file.printf_P(PSTR("UTC.  SW:%s (%s) \nCIO-ESP:"), FW_VERSION, FW_RELEASE);
     for(unsigned int i = 0; i< fromcio.size(); i++)
     {
         if(i>0)file.print(',');

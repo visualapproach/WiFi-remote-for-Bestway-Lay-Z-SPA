@@ -51,8 +51,8 @@ def copy_gzip_data(source, target, env):
         shutil.copy2(src, dst)
 
   # Lets the web page "Check firmware update" see which version of the web interface is installed
-  with open(os.path.join(env.subst("$PROJECT_DIR"), "lib", "BWC_unified", "FW_VERSION.h")) as f:
-    version = re.search(r'FW_VERSION "(.+?)"', f.read()).group(1)
+  # Set by version.py, the same value as FW_VERSION in the firmware
+  version = env.get("FW_VERSION", "unknown")
   with open(os.path.join(data_dir, "webversion.txt"), "w") as f:
     f.write(version)
 
