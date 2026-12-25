@@ -1970,6 +1970,17 @@ void handleDir()
     mydir.reserve(128);
     server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     server->send(200, F("text/html"), "");
+    FSInfo fs_info;
+    if (LittleFS.info(fs_info))
+    {
+        mydir += F("Free: ");
+        mydir += String(fs_info.totalBytes - fs_info.usedBytes);
+        mydir += F(" of ");
+        mydir += String(fs_info.totalBytes);
+        mydir += F(" Bytes<br><br>");
+        server->sendContent(mydir);
+        mydir.clear();
+    }
     Dir root = LittleFS.openDir("/");
     while (root.next())
     {
