@@ -49,11 +49,11 @@ Check out releasenotes by clicking the release version to the right on this page
 see build instructions for more info.
 
 #### Web Interface
-<img src="./pics/web01_overview.png" width="300"><br />
-<img src="./pics/web02_menu.png" width="300"><br />
-<img src="./pics/web03_spa-config.png" width="300"><br />
-<img src="./pics/web04_network-config.png" width="300"><br />
-<img src="./pics/web05_mqtt-config.png" width="300">
+<img src="./pics/index.png" width="300"><br />
+<img src="./pics/hwcfg.png" width="300"><br />
+<img src="./pics/network_cfg.png" width="300"><br />
+<img src="./pics/fw_update.png" width="300"><br />
+<img src="./pics/spa_cfg.png" width="300">
 
 #### WiFi Module / Pump
 <img src="./pics/pcb.jpg" width="300"><br />
