@@ -79,7 +79,7 @@ footer_rssi_loading=RSSI : Status wird geladen…
 
 titel_chkupdatefw=Lay-Z-Spa Modul | Firmware-Update prüfen
 titel_chkupdatefw_header=Firmware-Update prüfen
-fwupdate_info=Ihr Browser lädt das Update von GitHub herunter und sendet es an das Modul. Dieses Gerät benötigt daher Internetzugang. Während des Updates funktioniert die Pumpensteuerung nicht. Ihre eigenen Dateien, z. B. Einstellungen und die Befehlsliste, werden im Browser gesichert und danach wiederhergestellt. Lassen Sie diese Seite geöffnet, bis der Vorgang abgeschlossen ist.
+fwupdate_info=Ihr Browser lädt das Update von GitHub herunter und sendet es an das Modul. Dieses Gerät benötigt daher Internetzugang. Während des Updates funktioniert die Pumpensteuerung nicht. Ihre eigenen Dateien, z. B. Einstellungen und die Befehlsliste, werden im Browser gesichert und danach wiederhergestellt. Lassen Sie diese Seite geöffnet, bis der Vorgang abgeschlossen ist. Die Firmware wird mit den Standard-Build-Flags erstellt. Wenn Sie spezielle Build-Flags benötigen, müssen Sie das Update manuell durchführen.
 fwupdate_installed=Installierte Version
 fwupdate_available=Verfügbare Version
 fwupdate_branch=Branch
