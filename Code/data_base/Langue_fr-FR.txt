@@ -79,7 +79,7 @@ footer_rssi_loading=RSSI : statut en cours de chargement…
 
 title_chkupdatefw=Module Lay-Z-Spa | Vérifier la mise à jour du firmware
 title_chkupdatefw_header=Vérifier la mise à jour du firmware
-fwupdate_info=Votre navigateur télécharge la mise à jour depuis GitHub et l’envoie au module ; cet appareil doit donc avoir accès à Internet. Les commandes de la pompe ne fonctionnent pas pendant la mise à jour. Vos propres fichiers, comme les réglages et la liste de commandes, sont enregistrés dans le navigateur puis restaurés. Gardez cette page ouverte jusqu’à la fin.
+fwupdate_info=Votre navigateur télécharge la mise à jour depuis GitHub et l’envoie au module ; cet appareil doit donc avoir accès à Internet. Les commandes de la pompe ne fonctionnent pas pendant la mise à jour. Vos propres fichiers, comme les réglages et la liste de commandes, sont enregistrés dans le navigateur puis restaurés. Gardez cette page ouverte jusqu’à la fin. Le firmware est compilé avec les options de compilation (build flags) standard. Si vous avez besoin d’options de compilation spéciales, vous devez effectuer une mise à jour manuelle.
 fwupdate_installed=Version installée
 fwupdate_available=Version disponible
 fwupdate_branch=Branche

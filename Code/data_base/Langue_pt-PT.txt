@@ -79,7 +79,7 @@ footer_rssi_loading=RSSI : estado a carregar…
 
 titulo_chkupdatefw=Módulo Lay-Z-Spa | Verificar atualização firmware
 titulo_chkupdatefw_header=Verificar atualização firmware
-fwupdate_info=O seu navegador transfere a atualização do GitHub e envia-a para o módulo, por isso este dispositivo precisa de acesso à Internet. Os controlos da bomba não funcionam durante a atualização. Os seus ficheiros, como as definições e a lista de comandos, são guardados no navegador e restaurados no fim. Mantenha esta página aberta até terminar.
+fwupdate_info=O seu navegador transfere a atualização do GitHub e envia-a para o módulo, por isso este dispositivo precisa de acesso à Internet. Os controlos da bomba não funcionam durante a atualização. Os seus ficheiros, como as definições e a lista de comandos, são guardados no navegador e restaurados no fim. Mantenha esta página aberta até terminar. O firmware é compilado com as opções de compilação (build flags) padrão. Se precisar de opções de compilação especiais, tem de fazer uma atualização manual.
 fwupdate_installed=Versão instalada
 fwupdate_available=Versão disponível
 fwupdate_branch=Ramo
