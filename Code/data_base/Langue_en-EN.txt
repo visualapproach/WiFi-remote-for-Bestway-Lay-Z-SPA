@@ -80,7 +80,7 @@ footer_rssi_loading=RSSI: loading status…
 
 title_chkupdatefw=Lay-Z-Spa Module | Check firmware update
 title_chkupdatefw_header=Check firmware update
-fwupdate_info=Your browser downloads the update from GitHub and sends it to the module, so this device needs internet access. The pump controls stop working during the update. Your own files, such as settings and the command queue, are saved in the browser and restored afterwards. Keep this page open until it is done.
+fwupdate_info=Your browser downloads the update from GitHub and sends it to the module, so this device needs internet access. The pump controls stop working during the update. Your own files, such as settings and the command queue, are saved in the browser and restored afterwards. Keep this page open until it is done. The FW is built with standard buildflags. If you need special build flags you need to do a manual update.
 fwupdate_installed=Installed version
 fwupdate_available=Available version
 fwupdate_branch=Branch
