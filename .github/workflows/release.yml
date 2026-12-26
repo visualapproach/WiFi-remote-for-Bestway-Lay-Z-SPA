@@ -7,6 +7,9 @@
 #      v4.4.10 on target master > write or generate release notes > Publish.
 #   3. This workflow builds with FW_RELEASE = the tag (see Code/version.py) and
 #      uploads firmware-<tag>.bin, littlefs-<tag>.bin and SHA256SUMS.txt.
+#   4. It then commits the same build to /firmware on master, which is what the
+#      web page "Check firmware update" reads. Merge master back into
+#      development_v4 afterwards. (Not done for pre-releases.)
 #
 # Tick "Set as a pre-release" to release a test build (tag e.g. v4.5.0-beta.1)
 # from another branch such as development_v4.
@@ -83,8 +86,9 @@ jobs:
       - name: Build firmware
         run: pio run -e nodemcuv2
 
-      - name: Build filesystem image
-        run: pio run -e nodemcuv2 -t buildfs
+      # Also builds the filesystem image. See publish_fw.py
+      - name: Build filesystem image and fill /firmware
+        run: pio run -e nodemcuv2 -t publish
 
       - name: Check that the firmware carries the tag as release
         run: |
@@ -98,8 +102,8 @@ jobs:
       - name: Package
         run: |
           mkdir -p dist
-          cp .pio/build/nodemcuv2/firmware.bin "dist/firmware-$TAG.bin"
-          cp .pio/build/nodemcuv2/littlefs.bin "dist/littlefs-$TAG.bin"
+          cp ../firmware/firmware.bin "dist/firmware-$TAG.bin"
+          cp ../firmware/littlefs.bin "dist/littlefs-$TAG.bin"
           (cd dist && sha256sum *.bin > SHA256SUMS.txt)
           ls -l dist
 
@@ -107,3 +111,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "$TAG" dist/* --clobber
+
+      # Last, so that the release has its files even if this fails
+      - name: Update /firmware on master
+        if: ${{ !github.event.release.prerelease }}
+        run: |
+          git fetch origin master
+          git worktree add --detach "$RUNNER_TEMP/master" origin/master
+          new=$(jq -r .version ../firmware/version.json)
+          current=$(jq -r .version "$RUNNER_TEMP/master/firmware/version.json")
+          # Versions are dates, so they can be compared as text
+          if [[ "$new" < "$current" ]]; then
+            echo "::warning::/firmware on master ($current) is newer than this release ($new). Not updated."
+            exit 0
+          fi
+          cp ../firmware/{firmware.bin,littlefs.bin,version.json} "$RUNNER_TEMP/master/firmware/"
+          cd "$RUNNER_TEMP/master"
+          git add firmware
+          if git diff --cached --quiet; then
+            echo "/firmware on master is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish firmware $TAG"
+          if ! git push origin HEAD:master; then
+            echo "::error::Couldn't push to master. Check its branch protection, or publish by hand: pio run -e nodemcuv2 -t publish"
+            exit 1
+          fi
