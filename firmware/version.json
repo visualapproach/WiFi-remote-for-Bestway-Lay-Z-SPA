@@ -1,11 +1,11 @@
 {
-  "version": "2026-12-29-1009",
-  "release": "v4.4.12-4-g20304cf",
+  "version": "2026-12-29-1024",
+  "release": "v4.4.12-6-gd3756b8",
   "size": 584464,
-  "md5": "8b14540903241552391c595bc31ffc23",
+  "md5": "72d0e24efa784f01d9839497a3d17c60",
   "filesystem": {
     "size": 1024000,
-    "md5": "1889b114ec0e2cf622d96894fcbe43da",
+    "md5": "324baa75345114d7097ddc87f9123ca2",
     "files": [
       "Langue_de-DE.txt",
       "Langue_en-EN.txt",
