@@ -277,8 +277,9 @@
                 document.getElementById('notification').checked = json.NOTIFY
                 document.getElementById('notificationtime').value = json.NOTIFTIME.toString()
                 document.getElementById('restore').checked = json.RESTORE
-                var date = new Date(json.REBOOTTIME * 1000)
-                document.getElementById('lastboot').innerHTML = 'Last boot: ' + date.toLocaleString() + ' ' + json.REBOOTINFO
+                // REBOOTTIME is 0 until the device has got the time from NTP
+                var bootTime = json.REBOOTTIME ? new Date(json.REBOOTTIME * 1000).toLocaleString() : 'unknown'
+                document.getElementById('lastboot').innerHTML = 'Last boot: ' + bootTime + ' ' + json.REBOOTINFO
                 document.getElementById('calibration').checked = json.VTCAL
                 document.getElementById('lock_btn').checked = json.LCK
                 document.getElementById('timer_btn').checked = json.TMR
