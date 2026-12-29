@@ -1109,6 +1109,7 @@ bool handleFileRead(String path)
         File file = LittleFS.open(path, "r"); // Open the file
         size_t fsize = file.size();
         BWC_YIELD;
+        file.setTimeout(3000); // default 1 s is too short when WiFi packets are lost
         size_t sent = server->streamFile(file, contentType); // Send it to the client
         BWC_LOG_P(PSTR("File size: %d\n"), fsize);
         BWC_LOG_P(PSTR("HTTPServer > Filename: %s. Bytes sent: %d\n"), path.c_str(), sent);
