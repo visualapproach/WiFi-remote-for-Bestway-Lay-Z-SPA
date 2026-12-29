@@ -46,7 +46,8 @@
         <tr>
             <td><label for="notificationtime" data-i18n="label_notification_time">Notification time (s):</label>
             </td>
-            <td><input type="text" id="notificationtime" value="32" maxlength="3" size="3"></td>
+            <td><input type="number" id="notificationtime" value="32" min="1" max="1000" step="1" style="width:80px"
+                    onchange="limitNumber(this)"></td>
         </tr>
         <tr>
             <td><label for="restore" data-i18n="label_restore_states">Restore last states on startup:</label>
@@ -302,6 +303,14 @@
         datetimeField.value = formattedDate
     }
 
+    // min/max only restrict the spin buttons, typed values must be limited here
+    function limitNumber(input) {
+        var val = parseInt(input.value)
+        if (isNaN(val)) val = parseInt(input.defaultValue)
+        input.value = Math.min(Math.max(val, input.min), input.max)
+        return parseInt(input.value)
+    }
+
     function saveConfig() {
         var req = new XMLHttpRequest()
         req.open('POST', '/setconfig/')
@@ -315,7 +324,7 @@
             'CLINT': parseInt(document.getElementById('clinterval').value),
             'AUDIO': document.getElementById('audio').checked,
             'NOTIFY': document.getElementById('notification').checked,
-            'NOTIFTIME': parseInt(document.getElementById('notificationtime').value),
+            'NOTIFTIME': limitNumber(document.getElementById('notificationtime')),
             'RESTORE': document.getElementById('restore').checked,
             'VTCAL': document.getElementById('calibration').checked,
             'LCK': document.getElementById('lock_btn').checked,
