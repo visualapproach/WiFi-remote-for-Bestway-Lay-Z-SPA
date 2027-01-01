@@ -589,8 +589,7 @@ void pause_all(bool action)
         if (updateWSTimer->active())
             updateWSTimer->detach();
         // if(bootlogTimer->active()) bootlogTimer->detach();
-        if (ntpCheck_ticker->active())
-            ntpCheck_ticker->detach();
+        // ntpCheck_ticker is left running: it only sets a flag, and detaches itself when the time is set
     }
     else
     {

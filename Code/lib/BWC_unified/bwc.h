@@ -90,7 +90,7 @@ class BWC {
         // String getDebugData();
 
     public:
-        time_t reboot_time_t;
+        time_t reboot_time_t = 0; // 0 until NTP is synced
         int pins[8];
         int tempSensorPin;
         unsigned int loop_count = 0;
