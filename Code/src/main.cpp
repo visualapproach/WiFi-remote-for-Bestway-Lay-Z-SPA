@@ -1106,15 +1106,22 @@ bool handleFileRead(String path)
         if (LittleFS.exists(pathWithGz))      // If there's a compressed version available
             path += ".gz";                    // Use the compressed version
         File file = LittleFS.open(path, "r"); // Open the file
+        if (!file)
+        {
+            BWC_LOG_P(PSTR("HTTPServer > Failed to open file: %s\n"), path.c_str());
+            pause_all(false);
+            return false;
+        }
         size_t fsize = file.size();
         BWC_YIELD;
-        file.setTimeout(3000); // default 1 s is too short when WiFi packets are lost
-        size_t sent = server->streamFile(file, contentType); // Send it to the client
+        file.setTimeout(HTTP_MAX_SEND_WAIT);
+        size_t sent = server->streamFile(file, contentType, server->method());
         BWC_LOG_P(PSTR("File size: %d\n"), fsize);
         BWC_LOG_P(PSTR("HTTPServer > Filename: %s. Bytes sent: %d\n"), path.c_str(), sent);
-        if (fsize != sent)
+        if (server->method() == HTTP_GET && fsize != sent)
         {
-            BWC_LOG_P(PSTR("^^^^^ File not completed ^^^^^\n"), 0);
+            BWC_LOG_P(PSTR("^^^^^ File not completed (stream report: %d) ^^^^^\n"),
+                      static_cast<int>(file.getLastSendReport()));
         }
         pause_all(false);
         file.close(); // Close the file again
